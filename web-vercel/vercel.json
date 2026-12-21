@@ -1,0 +1,11 @@
+{
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index?__route=/api/$1" }
+  ],
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 30,
+      "includeFiles": "{profiler_core.py,report_pdf.py,sample_data.csv,public/index.html}"
+    }
+  }
+}

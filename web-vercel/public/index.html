@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>360° User Profiler — Competency &amp; PDF Report Generator</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --accent: #0f766e;
+      --danger: #b91c1c;
+      --danger-bg: #fee2e2;
+      --success: #15803d;
+      --success-bg: #dcfce7;
+      --info: #1d4ed8;
+      --info-bg: #dbeafe;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    header {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid #1e293b;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 0.85rem;
+      color: #94a3b8;
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 15px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+      text-decoration: none;
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+
+    .btn-secondary {
+      background: #1e293b;
+      color: #f8fafc;
+      border-color: #334155;
+    }
+    .btn-secondary:hover:not(:disabled) { background: #334155; }
+
+    .btn-outline {
+      background: #fff;
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-outline:hover:not(:disabled) { background: #f8fafc; }
+
+    .btn-accent {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-accent:hover:not(:disabled) { background: #0d625b; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 20px;
+      max-width: 1440px;
+      margin: 20px auto;
+      padding: 0 20px 40px;
+    }
+
+    @media (max-width: 900px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .sidebar {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      height: fit-content;
+      position: sticky;
+      top: 16px;
+    }
+
+    .dropzone {
+      border: 2px dashed #cbd5e1;
+      border-radius: 10px;
+      padding: 16px 12px;
+      text-align: center;
+      background: #f8fafc;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .dropzone.dragover {
+      border-color: var(--primary);
+      background: #eff6ff;
+    }
+
+    .dropzone strong {
+      display: block;
+      font-size: 0.9rem;
+      margin-bottom: 4px;
+    }
+
+    .dropzone span {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 8px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.875rem;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--primary); }
+
+    .user-list {
+      max-height: 440px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .user-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      cursor: pointer;
+      font-size: 0.875rem;
+      text-align: left;
+      width: 100%;
+    }
+
+    .user-item:hover { background: #f1f5f9; }
+    .user-item.active {
+      background: #eff6ff;
+      border-color: #bfdbfe;
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    .user-badge {
+      font-size: 0.75rem;
+      color: var(--muted);
+      background: #f1f5f9;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .main {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .toolbar {
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .toolbar-info h2 {
+      margin: 0;
+      font-size: 1.15rem;
+    }
+
+    .toolbar-info p {
+      margin: 2px 0 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      background: #f1f5f9;
+      padding: 4px;
+      border-radius: 9px;
+    }
+
+    .tab {
+      border: none;
+      background: transparent;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .tab.active {
+      background: #fff;
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+
+    .rater-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px;
+    }
+
+    .rater-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: var(--shadow);
+    }
+
+    .rater-card .label {
+      font-size: 0.76rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .rater-card .val {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    .cards-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .comp-card {
+      overflow: hidden;
+    }
+
+    .comp-header {
+      padding: 12px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .comp-header h3 {
+      margin: 0;
+      font-size: 1rem;
+    }
+
+    .comp-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+    }
+
+    .pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.8);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+    }
+
+    .diff-badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.78rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+
+    th, td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: #f8fafc;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    .num { text-align: center; font-variant-numeric: tabular-nums; }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    .empty-state {
+      padding: 56px 24px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .empty-state h3 {
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .status-banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      display: none;
+    }
+    .status-banner.error {
+      display: block;
+      background: var(--danger-bg);
+      color: var(--danger);
+      border: 1px solid #fecaca;
+    }
+    .status-banner.info {
+      display: block;
+      background: var(--info-bg);
+      color: var(--info);
+      border: 1px solid #bfdbfe;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>360° User Profiler</h1>
+      <p>Upload 360-degree feedback data (.xlsx / .csv) to inspect competency scores &amp; generate PDF reports</p>
+    </div>
+    <div class="header-actions">
+      <button id="loadSampleBtn" class="btn btn-secondary" type="button">Load Sample Data</button>
+      <label class="btn btn-primary" for="fileInput">Upload .xlsx / .csv</label>
+      <input id="fileInput" type="file" accept=".xlsx,.xlsm,.csv" hidden />
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="panel sidebar">
+      <div id="dropzone" class="dropzone">
+        <strong>Drop Excel or CSV here</strong>
+        <span>or click to browse (.xlsx, .xlsm, .csv)</span>
+      </div>
+
+      <input id="searchInput" class="search-input" type="search" placeholder="Filter user code..." disabled />
+
+      <div id="userCount" style="font-size:0.8rem;color:var(--muted);">No dataset loaded</div>
+      <div id="userList" class="user-list"></div>
+    </aside>
+
+    <main class="main">
+      <div id="statusBanner" class="status-banner"></div>
+
+      <section id="toolbar" class="panel toolbar" style="display:none;">
+        <div class="toolbar-info">
+          <h2 id="selectedUserTitle">User</h2>
+          <p id="selectedUserSub"></p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
+          <div class="tabs">
+            <button class="tab active" data-view="cards" type="button">Competency Cards</button>
+            <button class="tab" data-view="table" type="button">Raw Data</button>
+          </div>
+          <button id="previewPdfBtn" class="btn btn-outline" type="button">Preview PDF</button>
+          <button id="downloadPdfBtn" class="btn btn-accent" type="button">Download 360° PDF</button>
+        </div>
+      </section>
+
+      <section id="raterStrip" class="rater-strip" style="display:none;"></section>
+
+      <section id="contentArea" class="panel empty-state">
+        <h3>Welcome to 360° User Profiler</h3>
+        <p>Upload an <code>.xlsx</code> or <code>.csv</code> file from the left panel, or click <strong>Load Sample Data</strong> in the top bar to explore a sample 360° feedback dataset.</p>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const state = {
+      dataset: null,
+      sourcePayload: null,
+      selectedCode: null,
+      activeView: "cards",
+      filterText: "",
+    };
+
+    const fileInput = document.getElementById("fileInput");
+    const dropzone = document.getElementById("dropzone");
+    const loadSampleBtn = document.getElementById("loadSampleBtn");
+    const searchInput = document.getElementById("searchInput");
+    const userCount = document.getElementById("userCount");
+    const userList = document.getElementById("userList");
+    const statusBanner = document.getElementById("statusBanner");
+    const toolbar = document.getElementById("toolbar");
+    const selectedUserTitle = document.getElementById("selectedUserTitle");
+    const selectedUserSub = document.getElementById("selectedUserSub");
+    const raterStrip = document.getElementById("raterStrip");
+    const contentArea = document.getElementById("contentArea");
+    const previewPdfBtn = document.getElementById("previewPdfBtn");
+    const downloadPdfBtn = document.getElementById("downloadPdfBtn");
+
+    function showStatus(msg, type = "info") {
+      if (!msg) {
+        statusBanner.className = "status-banner";
+        statusBanner.textContent = "";
+        return;
+      }
+      statusBanner.className = `status-banner ${type}`;
+      statusBanner.textContent = msg;
+    }
+
+    function fmtNum(val) {
+      return val === null || val === undefined ? "-" : Number(val).toFixed(2);
+    }
+
+    function diffBadge(actual, standard) {
+      if (actual === null || actual === undefined || standard === null || standard === undefined) {
+        return `<span class="diff-badge" style="color:#64748b;background:#f1f5f9;">-</span>`;
+      }
+      const diff = actual - standard;
+      if (diff > 0.005) {
+        return `<span class="diff-badge" style="color:#15803d;background:#dcfce7;">+${diff.toFixed(2)} ▲ Above</span>`;
+      }
+      if (diff < -0.005) {
+        return `<span class="diff-badge" style="color:#b91c1c;background:#fee2e2;">${diff.toFixed(2)} ▼ Below</span>`;
+      }
+      return `<span class="diff-badge" style="color:#1d4ed8;background:#dbeafe;">0.00 ● On Par</span>`;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function loadSample() {
+      showStatus("Loading sample dataset...", "info");
+      loadSampleBtn.disabled = true;
+      try {
+        const res = await fetch("/api/analyze?sample=1");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load sample dataset.");
+        state.sourcePayload = { sample: true };
+        setDataset(data);
+        showStatus("");
+      } catch (err) {
+        showStatus(err.message, "error");
+      } finally {
+        loadSampleBtn.disabled = false;
+      }
+    }
+
+    async function handleFile(file) {
+      if (!file) return;
+      showStatus(`Parsing ${file.name}...`, "info");
+      try {
+        const buffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+        }
+        const content_base64 = btoa(binary);
+        const payload = { filename: file.name, content_base64 };
+
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to parse file.");
+
+        state.sourcePayload = payload;
+        setDataset(data);
+        showStatus("");
+      } catch (err) {
+        showStatus(err.message, "error");
+      }
+    }
+
+    function setDataset(data) {
+      state.dataset = data;
+      state.filterText = "";
+      searchInput.value = "";
+      searchInput.disabled = false;
+      state.selectedCode = data.users.length ? data.users[0].code : null;
+      renderUserList();
+      renderMain();
+    }
+
+    function renderUserList() {
+      const users = state.dataset?.users || [];
+      const q = state.filterText.trim().toLowerCase();
+      const filtered = q ? users.filter(u => u.code.toLowerCase().includes(q)) : users;
+
+      userCount.textContent = `${filtered.length} of ${users.length} user(s) • ${state.dataset.filename}`;
+      userList.innerHTML = "";
+
+      for (const u of filtered) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `user-item${u.code === state.selectedCode ? " active" : ""}`;
+        btn.innerHTML = `<span>Code: ${escapeHtml(u.code)}</span><span class="user-badge">${u.row_count}</span>`;
+        btn.addEventListener("click", () => {
+          state.selectedCode = u.code;
+          renderUserList();
+          renderMain();
+        });
+        userList.appendChild(btn);
+      }
+    }
+
+    function renderMain() {
+      const users = state.dataset?.users || [];
+      const user = users.find(u => u.code === state.selectedCode);
+
+      if (!user) {
+        toolbar.style.display = "none";
+        raterStrip.style.display = "none";
+        contentArea.className = "panel empty-state";
+        contentArea.innerHTML = `<h3>No user selected</h3><p>Select a user code from the sidebar.</p>`;
+        return;
+      }
+
+      toolbar.style.display = "flex";
+      selectedUserTitle.textContent = `User Code: ${user.code}`;
+      selectedUserSub.textContent = `${user.row_count} statement entries across ${user.comp_stats.length} competencies`;
+
+      raterStrip.style.display = "grid";
+      raterStrip.innerHTML = user.rater_avgs
+        .map(([name, val]) => `
+          <div class="rater-card">
+            <div class="label" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
+            <div class="val">${fmtNum(val)}</div>
+          </div>
+        `)
+        .join("");
+
+      if (state.activeView === "cards") {
+        contentArea.className = "cards-grid";
+        contentArea.innerHTML = user.comp_stats.map(comp => `
+          <article class="panel comp-card">
+            <div class="comp-header" style="background:${escapeHtml(comp.color)};">
+              <h3>${escapeHtml(comp.name)}</h3>
+              <div class="comp-metrics">
+                <span class="pill">Self: ${fmtNum(comp.self_avg)}</span>
+                <span class="pill">Avg: ${fmtNum(comp.total_avg)}</span>
+                <span class="pill">Std: ${fmtNum(comp.std_comp)}</span>
+                ${diffBadge(comp.total_avg, comp.std_comp)}
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:46%;">Statement</th>
+                    <th class="num">Self</th>
+                    <th class="num">Avg</th>
+                    <th class="num">Std</th>
+                    <th class="num">vs Std</th>
+                    <th>Lowest Rater</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${comp.statements.map(st => `
+                    <tr>
+                      <td>${escapeHtml(st.text)}</td>
+                      <td class="num">${fmtNum(st.self)}</td>
+                      <td class="num"><strong>${fmtNum(st.avg)}</strong></td>
+                      <td class="num">${fmtNum(st.std)}</td>
+                      <td class="num">${diffBadge(st.avg, st.std)}</td>
+                      <td>${escapeHtml(st.lowest_rater || "-")}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </article>
+        `).join("");
+      } else {
+        const headers = state.dataset.headers || [];
+        contentArea.className = "panel table-wrap";
+        contentArea.innerHTML = `
+          <table>
+            <thead>
+              <tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join("")}</tr>
+            </thead>
+            <tbody>
+              ${user.rows.map(r => `
+                <tr>${headers.map((_, i) => `<td>${escapeHtml(r[i] ?? "")}</td>`).join("")}</tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+      }
+    }
+
+    async function generatePdf(preview = false) {
+      if (!state.sourcePayload || !state.selectedCode) return;
+      const btn = preview ? previewPdfBtn : downloadPdfBtn;
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Generating PDF...";
+      showStatus("");
+
+      try {
+        const res = await fetch("/api/report", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...state.sourcePayload,
+            user_code: state.selectedCode,
+            preview,
+          }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || "Failed to generate PDF.");
+        }
+
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        if (preview) {
+          window.open(url, "_blank", "noopener");
+        } else {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `360_Report_${state.selectedCode}.pdf`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch (err) {
+        showStatus(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+
+    loadSampleBtn.addEventListener("click", loadSample);
+    fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+
+    searchInput.addEventListener("input", (e) => {
+      state.filterText = e.target.value;
+      renderUserList();
+    });
+
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+        tab.classList.add("active");
+        state.activeView = tab.dataset.view;
+        renderMain();
+      });
+    });
+
+    previewPdfBtn.addEventListener("click", () => generatePdf(true));
+    downloadPdfBtn.addEventListener("click", () => generatePdf(false));
+  </script>
+</body>
+</html>
