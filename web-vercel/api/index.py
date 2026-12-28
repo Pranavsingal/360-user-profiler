@@ -156,14 +156,14 @@ class handler(BaseHTTPRequestHandler):
                     if not os.path.exists(SAMPLE_FILE):
                         self._send_json(404, {"error": "Sample dataset not found on server."})
                         return
-                    headers, rows, _s2_h, _s2_r = load_tabular_file_with_meta(SAMPLE_FILE)
+                    headers, rows, s2_h, s2_r = load_tabular_file_with_meta(SAMPLE_FILE)
                 else:
                     filename = (data.get("filename") or "upload.xlsx").strip()
                     content_b64 = data.get("content_base64") or ""
                     if not content_b64:
                         self._send_json(400, {"error": "Missing file content."})
                         return
-                    headers, rows, _s2_h, _s2_r = parse_tabular_bytes_with_meta(
+                    headers, rows, s2_h, s2_r = parse_tabular_bytes_with_meta(
                         filename, base64.b64decode(content_b64)
                     )
 
@@ -173,8 +173,24 @@ class handler(BaseHTTPRequestHandler):
                     self._send_json(404, {"error": f"User code '{user_code}' not found."})
                     return
 
+                _code_col, name_col, _comp_col, _stmt_col = _detect_layout(headers)
+                user_name = ""
+                if name_col is not None and user_rows and len(user_rows[0]) > name_col:
+                    user_name = user_rows[0][name_col].strip()
+
+                s2_index = index_sheet2_by_code(s2_h or [], s2_r or [])
+                sheet2_pairs = s2_index.get(user_code.strip().lower(), [])
+                month_year = str(data.get("month_year") or "").strip()
+
                 comp_stats, rater_avgs = build_report_payload(headers, user_rows)
-                pdf_bytes = render_360_report_pdf_bytes(user_code, comp_stats, rater_avgs)
+                pdf_bytes = render_360_report_pdf_bytes(
+                    user_code,
+                    comp_stats,
+                    rater_avgs,
+                    user_name=user_name,
+                    month_year=month_year,
+                    sheet2_info=sheet2_pairs,
+                )
 
                 safe_code = re.sub(r"[^A-Za-z0-9_-]+", "_", user_code) or "user"
                 disposition = "inline" if data.get("preview") else "attachment"

@@ -7,10 +7,17 @@ import os
 import textwrap
 from PIL import Image, ImageDraw, ImageFont
 
-# A4 portrait at ~150 DPI
-PAGE_W = 1240
-PAGE_H = 1754
-MARGIN = 64
+# A4 portrait
+PAGE_W = 1080
+PAGE_H = 1528
+BORDER_INSET = 42
+MARGIN = 96
+
+DARK_RED = "#B91C1C"
+CHART_BLUE = "#4F81BD"
+CHART_RED = "#9E2A2B"
+BLACK = "#111827"
+MUTED = "#4B5563"
 
 FONT_REG_CANDIDATES = [
     "C:/Windows/Fonts/segoeui.ttf",
@@ -35,8 +42,36 @@ def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageF
         return ImageFont.load_default()
 
 
+def _text_size(
+    draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont | ImageFont.ImageFont
+) -> tuple[int, int]:
+    bbox = draw.textbbox((0, 0), text, font=font)
+    return bbox[2] - bbox[0], bbox[3] - bbox[1]
+
+
+def _draw_centered_text(
+    draw: ImageDraw.ImageDraw,
+    cx: int,
+    y: int,
+    text: str,
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    fill: str = BLACK,
+    underline: bool = False,
+) -> int:
+    tw, th = _text_size(draw, text, font)
+    tx = cx - tw // 2
+    draw.text((tx, y), text, fill=fill, font=font)
+    if underline:
+        uy = y + th + 4
+        draw.line([(tx, uy), (tx + tw, uy)], fill=fill, width=2)
+    return th
+
+
 def _wrap_text(
-    draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, max_width: int
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    max_width: int,
 ) -> list[str]:
     words = text.split()
     if not words:
@@ -45,8 +80,8 @@ def _wrap_text(
     current = words[0]
     for w in words[1:]:
         test = f"{current} {w}"
-        bbox = draw.textbbox((0, 0), test, font=font)
-        if bbox[2] - bbox[0] <= max_width:
+        tw, _ = _text_size(draw, test, font)
+        if tw <= max_width:
             current = test
         else:
             lines.append(current)
@@ -55,40 +90,101 @@ def _wrap_text(
     return lines
 
 
-def _draw_rounded_rect(
+def _new_bordered_page() -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    img = Image.new("RGB", (PAGE_W, PAGE_H), "#FFFFFF")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle(
+        (BORDER_INSET, BORDER_INSET, PAGE_W - BORDER_INSET, PAGE_H - BORDER_INSET),
+        outline=DARK_RED,
+        width=4,
+    )
+    return img, draw
+
+
+def _draw_table(
     draw: ImageDraw.ImageDraw,
-    xy: tuple[int, int, int, int],
-    radius: int,
-    fill: str,
-    outline: str | None = None,
-    width: int = 1,
-) -> None:
-    draw.rounded_rectangle(xy, radius=radius, fill=fill, outline=outline, width=width)
+    x: int,
+    y: int,
+    col_widths: list[int],
+    rows: list[list[str]],
+    header_rows: int = 1,
+    row_height: int = 38,
+    font_size: int = 16,
+    center_cols: set[int] | None = None,
+) -> int:
+    f_reg = _load_font(font_size, bold=False)
+    f_bold = _load_font(font_size, bold=True)
+    center_cols = center_cols or set()
+    cy = y
+    for r_idx, row in enumerate(rows):
+        is_hdr = r_idx < header_rows
+        fnt = f_bold if is_hdr else f_reg
+        # Compute wrapped height
+        max_lines = 1
+        wrapped_cells: list[list[str]] = []
+        for c_idx, cell in enumerate(row):
+            cw = col_widths[c_idx]
+            lines = _wrap_text(draw, str(cell), fnt, cw - 16)
+            wrapped_cells.append(lines)
+            if len(lines) > max_lines:
+                max_lines = len(lines)
+        rh = max(row_height, max_lines * (font_size + 6) + 14)
+
+        cx = x
+        for c_idx, lines in enumerate(wrapped_cells):
+            cw = col_widths[c_idx]
+            draw.rectangle((cx, cy, cx + cw, cy + rh), fill="#FFFFFF", outline="#374151", width=1)
+            total_th = len(lines) * (font_size + 5)
+            ty = cy + (rh - total_th) // 2
+            for line in lines:
+                lw, _ = _text_size(draw, line, fnt)
+                if is_hdr or c_idx in center_cols:
+                    tx = cx + (cw - lw) // 2
+                else:
+                    tx = cx + 10
+                draw.text((tx, ty), line, fill=BLACK, font=fnt)
+                ty += font_size + 5
+            cx += cw
+        cy += rh
+    return cy
 
 
-def _draw_page_footer(
-    draw: ImageDraw.ImageDraw, user_code: str, page_num: int, total_pages: int
-) -> None:
-    f_small = _load_font(16, bold=False)
-    y = PAGE_H - 46
-    draw.line([(MARGIN, y - 10), (PAGE_W - MARGIN, y - 10)], fill="#cbd5e1", width=1)
-    draw.text(
-        (MARGIN, y),
-        f"360° Degree Feedback Report  |  User Code: {user_code}",
-        fill="#64748b",
-        font=f_small,
-    )
-    page_str = f"Page {page_num} of {total_pages}"
-    bbox = draw.textbbox((0, 0), page_str, font=f_small)
-    draw.text(
-        (PAGE_W - MARGIN - (bbox[2] - bbox[0]), y),
-        page_str,
-        fill="#64748b",
-        font=f_small,
-    )
+def _extract_response_rates(
+    rater_names: list[str], sheet2_info: list[tuple[str, str]] | None
+) -> list[tuple[str, str]]:
+    """Match Response Rate counts from Sheet 2 if available, otherwise sensible defaults."""
+    s2_map: dict[str, str] = {}
+    if sheet2_info:
+        for k, v in sheet2_info:
+            norm = " ".join(k.strip().lower().split())
+            s2_map[norm] = v
+
+    target_labels = [
+        ("Self", ["self"]),
+        ("Reporting Manager", ["reporting manager", "no of reporting manager", "no. of reporting manager"]),
+        ("Manager of Manager", ["manager of manager", "no of manager of manager", "no. of manager of manager"]),
+        ("Peers", ["peers", "no of peers", "no. of peers", "peers avg"]),
+        ("Direct Reportees", ["direct reportees", "direct reportee", "no of direct reportees", "direct reportee avg"]),
+    ]
+    out: list[tuple[str, str]] = []
+    for display, keys in target_labels:
+        val = None
+        for k in keys:
+            if k in s2_map:
+                val = s2_map[k]
+                break
+        if val is None:
+            for s2_k, s2_v in s2_map.items():
+                if any(k in s2_k for k in keys) and "avg" not in s2_k:
+                    val = s2_v
+                    break
+        if val is None:
+            val = "1" if display in ("Self", "Reporting Manager", "Manager of Manager") else "-"
+        out.append((display, val))
+    return out
 
 
-def _draw_grouped_bar_chart(
+def _draw_vertical_bar_chart(
     draw: ImageDraw.ImageDraw,
     x: int,
     y: int,
@@ -96,254 +192,133 @@ def _draw_grouped_bar_chart(
     h: int,
     comp_stats: list[dict],
 ) -> None:
-    """Draw a grouped vertical bar chart comparing Total Avg, Self Avg, and Standard."""
-    f_title = _load_font(20, bold=True)
-    f_lbl = _load_font(15, bold=False)
-    f_lbl_b = _load_font(14, bold=True)
-    f_val = _load_font(13, bold=True)
+    """Page 3 vertical bar chart of Overall Element Wise Scorecard."""
+    draw.rounded_rectangle((x, y, x + w, y + h), radius=14, fill="#FFFFFF", outline="#9CA3AF", width=1)
+    f_ax = _load_font(15, bold=False)
+    f_lbl = _load_font(14, bold=False)
+    f_val = _load_font(15, bold=False)
 
-    _draw_rounded_rect(draw, (x, y, x + w, y + h), 10, fill="#ffffff", outline="#cbd5e1")
-    draw.text(
-        (x + 20, y + 14),
-        "Competency Scores vs. Standard Benchmark (Scale 0 - 5)",
-        fill="#0f172a",
-        font=f_title,
-    )
+    px0 = x + 78
+    py0 = y + 40
+    px1 = x + w - 30
+    py1 = y + h - 86
+    pw = px1 - px0
+    ph = py1 - py0
 
-    # Legend
-    legend_items = [
-        ("User Total Avg", "#2563eb"),
-        ("Self Avg", "#f59e0b"),
-        ("Standard (All Except Self)", "#64748b"),
-    ]
-    lx = x + 20
-    ly = y + 48
-    for label, color in legend_items:
-        draw.rectangle((lx, ly + 3, lx + 16, ly + 17), fill=color)
-        draw.text((lx + 22, ly), label, fill="#334155", font=f_lbl)
-        bbox = draw.textbbox((0, 0), label, font=f_lbl)
-        lx += 22 + (bbox[2] - bbox[0]) + 24
+    max_y = 4.0
+    for c in comp_stats:
+        if c.get("total_avg") is not None and c["total_avg"] > 4.0:
+            max_y = 5.0
+            break
 
-    plot_x0 = x + 56
-    plot_y0 = y + 84
-    plot_x1 = x + w - 24
-    plot_y1 = y + h - 68
-    plot_h = plot_y1 - plot_y0
-    plot_w = plot_x1 - plot_x0
+    steps = int(max_y * 2)
+    for s in range(steps + 1):
+        val = s * 0.5
+        gy = int(py1 - (val / max_y) * ph)
+        draw.line([(px0 - 6, gy), (px0, gy)], fill="#6B7280", width=1)
+        lbl = f"{val:.2f}"
+        lw, lh = _text_size(draw, lbl, f_ax)
+        draw.text((px0 - 12 - lw, gy - lh // 2), lbl, fill=BLACK, font=f_ax)
 
-    # Grid lines 0..5
-    for val in range(6):
-        gy = int(plot_y1 - (val / 5.0) * plot_h)
-        draw.line([(plot_x0, gy), (plot_x1, gy)], fill="#e2e8f0", width=1)
-        draw.text((plot_x0 - 26, gy - 9), str(val), fill="#64748b", font=f_lbl)
-
-    draw.line([(plot_x0, plot_y0), (plot_x0, plot_y1)], fill="#94a3b8", width=2)
-    draw.line([(plot_x0, plot_y1), (plot_x1, plot_y1)], fill="#94a3b8", width=2)
+    draw.line([(px0, py0), (px0, py1)], fill="#6B7280", width=1)
+    draw.line([(px0, py1), (px1, py1)], fill="#6B7280", width=1)
 
     n = len(comp_stats)
     if n == 0:
         return
-
-    group_w = plot_w / n
-    bar_w = min(28, int(group_w * 0.22))
-    gap = 4
+    slot_w = pw / n
+    bar_w = min(58, int(slot_w * 0.45))
 
     for i, item in enumerate(comp_stats):
-        cx = int(plot_x0 + group_w * (i + 0.5))
-        vals = [
-            (item["total_avg"], "#2563eb"),
-            (item["self_avg"], "#f59e0b"),
-            (item["std_comp"], "#64748b"),
-        ]
-        total_bars_w = 3 * bar_w + 2 * gap
-        start_bx = cx - total_bars_w // 2
+        cx = int(px0 + slot_w * (i + 0.5))
+        v = item.get("total_avg")
+        if v is not None:
+            bh = int((min(max(v, 0.0), max_y) / max_y) * ph)
+            bx0 = cx - bar_w // 2
+            by0 = py1 - bh
+            draw.rectangle((bx0, by0, bx0 + bar_w, py1), fill=CHART_BLUE)
+            vt = f"{v:.2f}"
+            vw, vh = _text_size(draw, vt, f_val)
+            draw.text((cx - vw // 2, by0 - vh - 6), vt, fill=BLACK, font=f_val)
 
-        for b_idx, (v, col) in enumerate(vals):
-            bx0 = start_bx + b_idx * (bar_w + gap)
-            bx1 = bx0 + bar_w
-            if v is not None:
-                bh = int((min(max(v, 0.0), 5.0) / 5.0) * plot_h)
-                by0 = plot_y1 - bh
-                draw.rectangle((bx0, by0, bx1, plot_y1), fill=col)
-                v_txt = f"{v:.1f}"
-                vb = draw.textbbox((0, 0), v_txt, font=f_val)
-                draw.text(
-                    (bx0 + (bar_w - (vb[2] - vb[0])) // 2, by0 - 17),
-                    v_txt,
-                    fill="#1e293b",
-                    font=f_val,
-                )
-
-        # X-axis label wrapped cleanly
-        short_name = item["name"]
-        lines = textwrap.wrap(short_name, width=16)[:2]
-        for l_idx, line in enumerate(lines):
-            lb = draw.textbbox((0, 0), line, font=f_lbl_b)
-            draw.text(
-                (cx - (lb[2] - lb[0]) // 2, plot_y1 + 8 + l_idx * 18),
-                line,
-                fill="#1e293b",
-                font=f_lbl_b,
-            )
+        lines = _wrap_text(draw, item["name"], f_lbl, int(slot_w - 8))[:3]
+        for l_i, line in enumerate(lines):
+            lw, _ = _text_size(draw, line, f_lbl)
+            draw.text((cx - lw // 2, py1 + 10 + l_i * 18), line, fill=BLACK, font=f_lbl)
 
 
-def _draw_rater_bar_chart(
+def _draw_spider_chart_5series(
     draw: ImageDraw.ImageDraw,
     x: int,
     y: int,
     w: int,
     h: int,
-    rater_avgs: list[tuple[str, float | None]],
+    comp_stats: list[dict],
+    rater_cols: list[str],
 ) -> None:
-    """Draw a horizontal bar chart of average score by rater category."""
-    f_title = _load_font(20, bold=True)
-    f_lbl = _load_font(15, bold=True)
-    f_val = _load_font(15, bold=True)
+    """Page 4 5-series Spider/Radar Chart matching sample PDF."""
+    draw.rounded_rectangle((x, y, x + w, y + h), radius=14, fill="#FFFFFF", outline="#9CA3AF", width=1)
+    f_lbl = _load_font(14, bold=False)
+    f_ring = _load_font(13, bold=False)
+    f_leg = _load_font(14, bold=False)
 
-    _draw_rounded_rect(draw, (x, y, x + w, y + h), 10, fill="#ffffff", outline="#cbd5e1")
-    draw.text(
-        (x + 20, y + 14),
-        "Overall Rating Breakdown by Rater Category",
-        fill="#0f172a",
-        font=f_title,
-    )
+    n = len(comp_stats)
+    if n < 3:
+        return
 
-    label_w = 168
-    bar_x0 = x + 16 + label_w
-    bar_x1 = x + w - 66
-    bar_max_w = bar_x1 - bar_x0
+    cx = x + w // 2
+    cy = y + (h - 50) // 2 + 10
+    radius = min(w, h - 70) // 2 - 58
+    angles = [-math.pi / 2 + (2 * math.pi * i) / n for i in range(n)]
 
-    row_y = y + 58
-    row_h = max(32, (h - 76) // max(len(rater_avgs), 1))
+    # Grid pentagons/hexagons 1..5
+    for ring in range(1, 6):
+        r = radius * (ring / 5.0)
+        pts = [(cx + r * math.cos(a), cy + r * math.sin(a)) for a in angles]
+        draw.polygon(pts, outline="#374151", width=1)
+        draw.text((cx - 34, cy - r - 8), f"{ring:.2f}", fill=BLACK, font=f_ring)
 
-    for r_name, avg in rater_avgs:
-        draw.text((x + 16, row_y + 4), r_name, fill="#1e293b", font=f_lbl)
-        # Track background
-        draw.rounded_rectangle(
-            (bar_x0, row_y + 4, bar_x1, row_y + 24), radius=6, fill="#f1f5f9"
-        )
-        if avg is not None:
-            fill_w = int((min(max(avg, 0.0), 5.0) / 5.0) * bar_max_w)
-            bar_col = "#0ea5e9" if r_name.lower() != "self" else "#f59e0b"
-            if fill_w > 0:
-                draw.rounded_rectangle(
-                    (bar_x0, row_y + 4, bar_x0 + fill_w, row_y + 24),
-                    radius=6,
-                    fill=bar_col,
-                )
-            draw.text((bar_x1 + 12, row_y + 3), f"{avg:.2f}", fill="#0f172a", font=f_val)
+    for i, a in enumerate(angles):
+        ex = cx + radius * math.cos(a)
+        ey = cy + radius * math.sin(a)
+        draw.line([(cx, cy), (ex, ey)], fill="#6B7280", width=1)
+
+        lx = cx + (radius + 26) * math.cos(a)
+        ly = cy + (radius + 20) * math.sin(a)
+        name = comp_stats[i]["name"]
+        lw, lh = _text_size(draw, name, f_lbl)
+        if abs(math.cos(a)) < 0.25:
+            tx = lx - lw // 2
+        elif math.cos(a) > 0:
+            tx = lx
         else:
-            draw.text((bar_x1 + 12, row_y + 3), "N/A", fill="#94a3b8", font=f_val)
-        row_y += row_h
+            tx = lx - lw
+        ty = ly - lh // 2
+        draw.text((tx, ty), name, fill=BLACK, font=f_lbl)
 
-
-def _draw_radar_chart(
-    page_img: Image.Image,
-    draw: ImageDraw.ImageDraw,
-    x: int,
-    y: int,
-    w: int,
-    h: int,
-    comp_stats: list[dict],
-) -> None:
-    """Draw a 6-axis 360° Radar (Spider) Chart with translucent fills."""
-    f_title = _load_font(20, bold=True)
-    f_lbl = _load_font(13, bold=True)
-    f_ring = _load_font(12, bold=False)
-    f_leg = _load_font(13, bold=False)
-
-    _draw_rounded_rect(draw, (x, y, x + w, y + h), 10, fill="#ffffff", outline="#cbd5e1")
-    draw.text(
-        (x + 18, y + 14),
-        "360° Competency Radar Profile",
-        fill="#0f172a",
-        font=f_title,
-    )
-
-    # Legend
-    legend = [
-        ("User Avg", "#2563eb"),
-        ("Self Avg", "#f59e0b"),
-        ("Standard", "#64748b"),
-    ]
-    lx = x + 18
-    ly = y + 44
-    for lbl, col in legend:
-        draw.ellipse((lx, ly + 3, lx + 12, ly + 15), fill=col)
-        draw.text((lx + 17, ly), lbl, fill="#334155", font=f_leg)
-        bbox = draw.textbbox((0, 0), lbl, font=f_leg)
-        lx += 17 + (bbox[2] - bbox[0]) + 18
-
-    n = len(comp_stats)
-    if n < 3:
-        return
-
-    cx = x + w // 2
-    cy = y + h // 2 + 24
-    radius = min(w, h) // 2 - 78
-
-    angles = [-math.pi / 2 + (2 * math.pi * i) / n for i in range(n)]
-
-    # Concentric grid rings (1..5)
-    for ring in range(1, 6):
-        r = radius * (ring / 5.0)
-        pts = [
-            (cx + r * math.cos(ang), cy + r * math.sin(ang)) for ang in angles
-        ]
-        draw.polygon(pts, outline="#e2e8f0", width=1)
-        draw.text((cx + 4, cy - r - 8), str(ring), fill="#94a3b8", font=f_ring)
-
-    # Axis spokes & labels
-    for i, ang in enumerate(angles):
-        ex = cx + radius * math.cos(ang)
-        ey = cy + radius * math.sin(ang)
-        draw.line([(cx, cy), (ex, ey)], fill="#cbd5e1", width=1)
-
-        lx_pos = cx + (radius + 26) * math.cos(ang)
-        ly_pos = cy + (radius + 22) * math.sin(ang)
-        short = textwrap.wrap(comp_stats[i]["name"], width=15)[:2]
-        for l_i, line in enumerate(short):
-            lb = draw.textbbox((0, 0), line, font=f_lbl)
-            lw = lb[2] - lb[0]
-            lh = lb[3] - lb[1]
-            tx = lx_pos - lw / 2
-            ty = ly_pos - (len(short) * lh) / 2 + l_i * (lh + 2)
-            draw.text((tx, ty), line, fill="#1e293b", font=f_lbl)
-
-    def _poly_pts(key: str) -> list[tuple[float, float]]:
+    series_colors = ["#3B82F6", "#DC2626", "#84CC16", "#06B6D4", "#F97316"]
+    for s_idx, r_name in enumerate(rater_cols[:5]):
+        col = series_colors[s_idx % len(series_colors)]
         pts = []
         for i, item in enumerate(comp_stats):
-            v = item.get(key)
+            v = (item.get("rater_scores") or {}).get(r_name)
             val = min(max(v, 0.0), 5.0) if v is not None else 0.0
             r = radius * (val / 5.0)
             pts.append((cx + r * math.cos(angles[i]), cy + r * math.sin(angles[i])))
-        return pts
+        draw.polygon(pts, outline=col, width=3)
 
-    # Translucent fill overlay for User Total Avg & Standard
-    overlay = Image.new("RGBA", page_img.size, (0, 0, 0, 0))
-    od = ImageDraw.Draw(overlay)
-    std_pts = _poly_pts("std_comp")
-    user_pts = _poly_pts("total_avg")
-    self_pts = _poly_pts("self_avg")
-
-    od.polygon(std_pts, fill=(100, 116, 139, 32))
-    od.polygon(user_pts, fill=(37, 99, 235, 58))
-    page_img.paste(Image.alpha_composite(page_img.convert("RGBA"), overlay).convert("RGB"))
-
-    # Crisp outlines & vertex dots on top
-    series = [
-        (std_pts, "#64748b", 2),
-        (self_pts, "#f59e0b", 2),
-        (user_pts, "#2563eb", 3),
-    ]
-    for pts, col, width in series:
-        draw.polygon(pts, outline=col, width=width)
-        for px, py in pts:
-            r_dot = 4 if width == 3 else 3
-            draw.ellipse((px - r_dot, py - r_dot, px + r_dot, py + r_dot), fill=col)
+    # Bottom Legend
+    leg_items = [(r_name, series_colors[i % len(series_colors)]) for i, r_name in enumerate(rater_cols[:5])]
+    total_leg_w = sum(34 + _text_size(draw, lbl, f_leg)[0] + 18 for lbl, _ in leg_items)
+    lx = cx - total_leg_w // 2
+    ly = y + h - 34
+    for lbl, col in leg_items:
+        draw.line([(lx, ly + 8), (lx + 24, ly + 8)], fill=col, width=4)
+        draw.text((lx + 30, ly), lbl, fill=BLACK, font=f_leg)
+        lx += 30 + _text_size(draw, lbl, f_leg)[0] + 20
 
 
-def _draw_dumbbell_chart(
+def _draw_horizontal_paired_bar_chart(
     draw: ImageDraw.ImageDraw,
     x: int,
     y: int,
@@ -351,753 +326,464 @@ def _draw_dumbbell_chart(
     h: int,
     comp_stats: list[dict],
 ) -> None:
-    """Draw a Perception Dumbbell Chart comparing Self Avg vs User Total Avg."""
-    f_title = _load_font(20, bold=True)
-    f_lbl = _load_font(14, bold=True)
-    f_val = _load_font(13, bold=True)
-    f_leg = _load_font(13, bold=False)
+    """Page 5 horizontal grouped bar chart: All Except Self (red) vs Self (blue)."""
+    draw.rounded_rectangle((x, y, x + w, y + h), radius=14, fill="#FFFFFF", outline="#9CA3AF", width=1)
+    f_lbl = _load_font(14, bold=False)
+    f_val = _load_font(14, bold=False)
 
-    _draw_rounded_rect(draw, (x, y, x + w, y + h), 10, fill="#ffffff", outline="#cbd5e1")
-    draw.text(
-        (x + 18, y + 14),
-        "Self vs. Others Perception (Dumbbell)",
-        fill="#0f172a",
-        font=f_title,
-    )
-
-    # Legend
-    lx = x + 18
-    ly = y + 42
-    for lbl, col in [("User Total Avg", "#2563eb"), ("Self Avg", "#f59e0b")]:
-        draw.ellipse((lx, ly + 3, lx + 11, ly + 14), fill=col)
-        draw.text((lx + 16, ly), lbl, fill="#334155", font=f_leg)
-        bbox = draw.textbbox((0, 0), lbl, font=f_leg)
-        lx += 16 + (bbox[2] - bbox[0]) + 18
-
-    label_w = 205
+    label_w = 240
     px0 = x + 16 + label_w
-    px1 = x + w - 26
+    px1 = x + w - 56
+    py0 = y + 26
+    py1 = y + h - 68
     pw = px1 - px0
+    ph = py1 - py0
 
-    # Vertical scale gridlines (1..5)
-    for val in range(1, 6):
-        gx = int(px0 + (val / 5.0) * pw)
-        draw.line([(gx, y + 64), (gx, y + h - 24)], fill="#e2e8f0", width=1)
-        draw.text((gx - 4, y + h - 22), str(val), fill="#94a3b8", font=f_val)
+    max_x = 6.0
+    for val in range(7):
+        gx = int(px0 + (val / max_x) * pw)
+        draw.line([(gx, py1), (gx, py1 + 5)], fill="#6B7280", width=1)
+        vt = f"{val:.2f}"
+        vw, _ = _text_size(draw, vt, f_lbl)
+        draw.text((gx - vw // 2, py1 + 8), vt, fill=BLACK, font=f_lbl)
 
-    row_y = y + 72
-    row_h = max(32, (h - 100) // max(len(comp_stats), 1))
+    draw.line([(px0, py0), (px0, py1)], fill="#6B7280", width=1)
+    draw.line([(px0, py1), (px1, py1)], fill="#6B7280", width=1)
 
-    for item in comp_stats:
-        short_lbl = textwrap.shorten(item["name"], width=24, placeholder="..")
-        draw.text((x + 16, row_y + 4), short_lbl, fill="#1e293b", font=f_lbl)
-
-        t_avg = item["total_avg"]
-        s_avg = item["self_avg"]
-        cy = row_y + 13
-        draw.line([(px0, cy), (px1, cy)], fill="#f1f5f9", width=3)
-
-        if t_avg is not None and s_avg is not None:
-            tx = int(px0 + (min(max(t_avg, 0.0), 5.0) / 5.0) * pw)
-            sx = int(px0 + (min(max(s_avg, 0.0), 5.0) / 5.0) * pw)
-            draw.line([(tx, cy), (sx, cy)], fill="#94a3b8", width=4)
-            draw.ellipse((tx - 6, cy - 6, tx + 6, cy + 6), fill="#2563eb")
-            draw.ellipse((sx - 6, cy - 6, sx + 6, cy + 6), fill="#f59e0b")
-
-        row_y += row_h
-
-
-def _draw_gap_chart(
-    draw: ImageDraw.ImageDraw,
-    x: int,
-    y: int,
-    w: int,
-    h: int,
-    comp_stats: list[dict],
-) -> None:
-    """Draw a diverging horizontal bar chart showing Gap vs Standard."""
-    f_title = _load_font(20, bold=True)
-    f_lbl = _load_font(15, bold=True)
-    f_val = _load_font(15, bold=True)
-
-    _draw_rounded_rect(draw, (x, y, x + w, y + h), 10, fill="#ffffff", outline="#cbd5e1")
-    draw.text(
-        (x + 20, y + 14),
-        "Gap vs. Standard Benchmark (User Total Avg - Standard)",
-        fill="#0f172a",
-        font=f_title,
-    )
-
-    label_w = 215
-    plot_x0 = x + 16 + label_w
-    plot_x1 = x + w - 66
-    mid_x = (plot_x0 + plot_x1) // 2
-    half_w = (plot_x1 - plot_x0) // 2
-
-    # Scale max diff = 1.5
-    max_diff = 1.5
-    draw.line([(mid_x, y + 54), (mid_x, y + h - 22)], fill="#475569", width=2)
-
-    row_y = y + 60
-    row_h = max(34, (h - 80) // max(len(comp_stats), 1))
-
-    for item in comp_stats:
-        short_lbl = textwrap.shorten(item["name"], width=25, placeholder="..")
-        draw.text((x + 16, row_y + 4), short_lbl, fill="#1e293b", font=f_lbl)
-        t_avg = item["total_avg"]
-        s_val = item["std_comp"]
-        if t_avg is not None and s_val is not None:
-            diff = t_avg - s_val
-            clamped = max(-max_diff, min(max_diff, diff))
-            bar_len = int((abs(clamped) / max_diff) * half_w)
-            if diff >= 0:
-                col = "#16a34a"
-                draw.rectangle(
-                    (mid_x, row_y + 5, mid_x + max(bar_len, 2), row_y + 25), fill=col
-                )
-                draw.text(
-                    (mid_x + bar_len + 8, row_y + 3),
-                    f"+{diff:.2f}",
-                    fill="#15803d",
-                    font=f_val,
-                )
-            else:
-                col = "#dc2626"
-                draw.rectangle(
-                    (mid_x - max(bar_len, 2), row_y + 5, mid_x, row_y + 25), fill=col
-                )
-                draw.text(
-                    (mid_x - bar_len - 62, row_y + 3),
-                    f"{diff:.2f}",
-                    fill="#b91c1c",
-                    font=f_val,
-                )
-        row_y += row_h
-
-
-def _draw_radar_chart(
-    page_img: Image.Image,
-    draw: ImageDraw.ImageDraw,
-    x: int,
-    y: int,
-    w: int,
-    h: int,
-    comp_stats: list[dict],
-) -> None:
-    """Draw a 6-axis 360° Radar (Spider) Chart with translucent fills."""
-    f_title = _load_font(20, bold=True)
-    f_lbl = _load_font(13, bold=True)
-    f_ring = _load_font(12, bold=False)
-    f_leg = _load_font(13, bold=False)
-
-    _draw_rounded_rect(draw, (x, y, x + w, y + h), 10, fill="#ffffff", outline="#cbd5e1")
-    draw.text(
-        (x + 18, y + 14),
-        "360° Competency Radar Profile",
-        fill="#0f172a",
-        font=f_title,
-    )
-
-    # Legend
-    legend = [
-        ("User Avg", "#2563eb"),
-        ("Self Avg", "#f59e0b"),
-        ("Standard", "#64748b"),
-    ]
-    lx = x + 18
-    ly = y + 44
-    for lbl, col in legend:
-        draw.ellipse((lx, ly + 3, lx + 12, ly + 15), fill=col)
-        draw.text((lx + 17, ly), lbl, fill="#334155", font=f_leg)
-        bbox = draw.textbbox((0, 0), lbl, font=f_leg)
-        lx += 17 + (bbox[2] - bbox[0]) + 18
-
-    n = len(comp_stats)
-    if n < 3:
+    # Reverse order top-to-bottom like sample PDF
+    items = list(reversed(comp_stats))
+    n = len(items)
+    if n == 0:
         return
+    row_h = ph / n
+    bar_h = min(14, int(row_h * 0.28))
 
+    for i, item in enumerate(items):
+        cy = int(py0 + row_h * (i + 0.5))
+        lbl = item["name"]
+        lw, lh = _text_size(draw, lbl, f_lbl)
+        draw.text((px0 - 10 - lw, cy - lh // 2), lbl, fill=BLACK, font=f_lbl)
+
+        aes = item.get("all_except_self_avg")
+        slf = item.get("self_avg")
+        if aes is not None:
+            bw = int((min(max(aes, 0.0), max_x) / max_x) * pw)
+            draw.rectangle((px0, cy - bar_h - 1, px0 + bw, cy - 1), fill=CHART_RED)
+            draw.text((px0 + bw + 6, cy - bar_h - 3), f"{aes:.2f}", fill=BLACK, font=f_val)
+        if slf is not None:
+            bw = int((min(max(slf, 0.0), max_x) / max_x) * pw)
+            draw.rectangle((px0, cy + 1, px0 + bw, cy + bar_h + 1), fill=CHART_BLUE)
+            draw.text((px0 + bw + 6, cy), f"{slf:.2f}", fill=BLACK, font=f_val)
+
+    # Bottom Legend
+    ly = y + h - 32
     cx = x + w // 2
-    cy = y + h // 2 + 24
-    radius = min(w, h) // 2 - 78
-
-    angles = [-math.pi / 2 + (2 * math.pi * i) / n for i in range(n)]
-
-    # Concentric grid rings (1..5)
-    for ring in range(1, 6):
-        r = radius * (ring / 5.0)
-        pts = [
-            (cx + r * math.cos(ang), cy + r * math.sin(ang)) for ang in angles
-        ]
-        draw.polygon(pts, outline="#e2e8f0", width=1)
-        draw.text((cx + 4, cy - r - 8), str(ring), fill="#94a3b8", font=f_ring)
-
-    # Axis spokes & labels
-    for i, ang in enumerate(angles):
-        ex = cx + radius * math.cos(ang)
-        ey = cy + radius * math.sin(ang)
-        draw.line([(cx, cy), (ex, ey)], fill="#cbd5e1", width=1)
-
-        lx_pos = cx + (radius + 26) * math.cos(ang)
-        ly_pos = cy + (radius + 22) * math.sin(ang)
-        short = textwrap.wrap(comp_stats[i]["name"], width=15)[:2]
-        for l_i, line in enumerate(short):
-            lb = draw.textbbox((0, 0), line, font=f_lbl)
-            lw = lb[2] - lb[0]
-            lh = lb[3] - lb[1]
-            tx = lx_pos - lw / 2
-            ty = ly_pos - (len(short) * lh) / 2 + l_i * (lh + 2)
-            draw.text((tx, ty), line, fill="#1e293b", font=f_lbl)
-
-    def _poly_pts(key: str) -> list[tuple[float, float]]:
-        pts = []
-        for i, item in enumerate(comp_stats):
-            v = item.get(key)
-            val = min(max(v, 0.0), 5.0) if v is not None else 0.0
-            r = radius * (val / 5.0)
-            pts.append((cx + r * math.cos(angles[i]), cy + r * math.sin(angles[i])))
-        return pts
-
-    # Translucent fill overlay for User Total Avg & Standard
-    overlay = Image.new("RGBA", page_img.size, (0, 0, 0, 0))
-    od = ImageDraw.Draw(overlay)
-    std_pts = _poly_pts("std_comp")
-    user_pts = _poly_pts("total_avg")
-    self_pts = _poly_pts("self_avg")
-
-    od.polygon(std_pts, fill=(100, 116, 139, 32))
-    od.polygon(user_pts, fill=(37, 99, 235, 58))
-    page_img.paste(Image.alpha_composite(page_img.convert("RGBA"), overlay).convert("RGB"))
-
-    # Crisp outlines & vertex dots on top
-    series = [
-        (std_pts, "#64748b", 2),
-        (self_pts, "#f59e0b", 2),
-        (user_pts, "#2563eb", 3),
-    ]
-    for pts, col, width in series:
-        draw.polygon(pts, outline=col, width=width)
-        for px, py in pts:
-            r_dot = 4 if width == 3 else 3
-            draw.ellipse((px - r_dot, py - r_dot, px + r_dot, py + r_dot), fill=col)
+    draw.rectangle((cx - 120, ly + 3, cx - 106, ly + 17), fill=CHART_RED)
+    draw.text((cx - 100, ly), "All Except Self", fill=BLACK, font=f_lbl)
+    draw.rectangle((cx + 25, ly + 3, cx + 39, ly + 17), fill=CHART_BLUE)
+    draw.text((cx + 45, ly), "Self", fill=BLACK, font=f_lbl)
 
 
-def _draw_dumbbell_chart(
+def _draw_single_comp_hbar_chart(
     draw: ImageDraw.ImageDraw,
     x: int,
     y: int,
     w: int,
     h: int,
-    comp_stats: list[dict],
+    bars: list[tuple[str, float | None]],
 ) -> None:
-    """Draw a Perception Dumbbell Chart comparing Self Avg vs User Total Avg."""
-    f_title = _load_font(20, bold=True)
-    f_lbl = _load_font(14, bold=True)
-    f_val = _load_font(13, bold=True)
-    f_leg = _load_font(13, bold=False)
+    """Pages 6-8 horizontal bar chart for a single competency across 6 categories."""
+    draw.rounded_rectangle((x, y, x + w, y + h), radius=14, fill="#FFFFFF", outline="#9CA3AF", width=1)
+    f_lbl = _load_font(14, bold=False)
+    f_val = _load_font(14, bold=False)
 
-    _draw_rounded_rect(draw, (x, y, x + w, y + h), 10, fill="#ffffff", outline="#cbd5e1")
-    draw.text(
-        (x + 18, y + 14),
-        "Self vs. Others Perception (Dumbbell)",
-        fill="#0f172a",
-        font=f_title,
-    )
-
-    # Legend
-    lx = x + 18
-    ly = y + 42
-    for lbl, col in [("User Total Avg", "#2563eb"), ("Self Avg", "#f59e0b")]:
-        draw.ellipse((lx, ly + 3, lx + 11, ly + 14), fill=col)
-        draw.text((lx + 16, ly), lbl, fill="#334155", font=f_leg)
-        bbox = draw.textbbox((0, 0), lbl, font=f_leg)
-        lx += 16 + (bbox[2] - bbox[0]) + 18
-
-    label_w = 205
+    label_w = 175
     px0 = x + 16 + label_w
-    px1 = x + w - 26
+    px1 = x + w - 58
+    py0 = y + 20
+    py1 = y + h - 44
     pw = px1 - px0
+    ph = py1 - py0
 
-    # Vertical scale gridlines (1..5)
-    for val in range(1, 6):
-        gx = int(px0 + (val / 5.0) * pw)
-        draw.line([(gx, y + 64), (gx, y + h - 24)], fill="#e2e8f0", width=1)
-        draw.text((gx - 4, y + h - 22), str(val), fill="#94a3b8", font=f_val)
+    max_x = 6.0
+    for val in range(7):
+        gx = int(px0 + (val / max_x) * pw)
+        draw.line([(gx, py1), (gx, py1 + 5)], fill="#6B7280", width=1)
+        vt = f"{val:.2f}"
+        vw, _ = _text_size(draw, vt, f_lbl)
+        draw.text((gx - vw // 2, py1 + 8), vt, fill=BLACK, font=f_lbl)
 
-    row_y = y + 72
-    row_h = max(32, (h - 100) // max(len(comp_stats), 1))
+    draw.line([(px0, py0), (px0, py1)], fill="#6B7280", width=1)
+    draw.line([(px0, py1), (px1, py1)], fill="#6B7280", width=1)
 
-    for item in comp_stats:
-        short_lbl = textwrap.shorten(item["name"], width=24, placeholder="..")
-        draw.text((x + 16, row_y + 4), short_lbl, fill="#1e293b", font=f_lbl)
+    items = list(reversed(bars))
+    n = len(items)
+    row_h = ph / max(n, 1)
+    bar_h = min(18, int(row_h * 0.5))
 
-        t_avg = item["total_avg"]
-        s_avg = item["self_avg"]
-        cy = row_y + 13
-        draw.line([(px0, cy), (px1, cy)], fill="#f1f5f9", width=3)
+    for i, (lbl, v) in enumerate(items):
+        cy = int(py0 + row_h * (i + 0.5))
+        lw, lh = _text_size(draw, lbl, f_lbl)
+        draw.text((px0 - 10 - lw, cy - lh // 2), lbl, fill=BLACK, font=f_lbl)
+        if v is not None:
+            bw = int((min(max(v, 0.0), max_x) / max_x) * pw)
+            draw.rectangle((px0, cy - bar_h // 2, px0 + bw, cy + bar_h // 2), fill=CHART_BLUE)
+            draw.text((px0 + bw + 8, cy - lh // 2), f"{v:.2f}", fill=BLACK, font=f_val)
 
-        if t_avg is not None and s_avg is not None:
-            tx = int(px0 + (min(max(t_avg, 0.0), 5.0) / 5.0) * pw)
-            sx = int(px0 + (min(max(s_avg, 0.0), 5.0) / 5.0) * pw)
-            draw.line([(tx, cy), (sx, cy)], fill="#94a3b8", width=4)
-            draw.ellipse((tx - 6, cy - 6, tx + 6, cy + 6), fill="#2563eb")
-            draw.ellipse((sx - 6, cy - 6, sx + 6, cy + 6), fill="#f59e0b")
 
-        row_y += row_h
+def _generate_analysis_paragraphs(comp_stats: list[dict]) -> list[str]:
+    """Generate automated strengths & development commentary from scores."""
+    scored = [
+        (
+            c["name"],
+            c.get("all_except_self_avg") if c.get("all_except_self_avg") is not None else c.get("total_avg"),
+            c.get("self_avg"),
+            c.get("lowest_rater", ""),
+        )
+        for c in comp_stats
+    ]
+    valid = [(n, s, slf, lr) for n, s, slf, lr in scored if s is not None]
+    if not valid:
+        return ["No numeric scores available to analyze."]
+
+    strengths = [n for n, s, _, _ in valid if s > 3.0]
+    dev_areas = [n for n, s, _, _ in valid if s <= 3.0]
+    sorted_desc = sorted(valid, key=lambda x: x[1], reverse=True)
+    sorted_asc = sorted(valid, key=lambda x: x[1])
+
+    lines: list[str] = []
+    if strengths:
+        lines.append(
+            f"• Top Strengths: {', '.join(strengths)} scored above 3.00 (All Except Self), "
+            f"led by {sorted_desc[0][0]} ({sorted_desc[0][1]:.2f})."
+        )
+    else:
+        lines.append(
+            f"• Highest Rated Area: {sorted_desc[0][0]} ({sorted_desc[0][1]:.2f}) is currently the strongest competency."
+        )
+
+    if dev_areas:
+        lines.append(
+            f"• Development Priorities: {', '.join(dev_areas)} scored at or below 3.00, "
+            f"with {sorted_asc[0][0]} ({sorted_asc[0][1]:.2f}) requiring the most immediate focus"
+            + (f" (lowest rating from {sorted_asc[0][3]})." if sorted_asc[0][3] else ".")
+        )
+    else:
+        lines.append("• All competencies scored above 3.00; focus on sustaining excellence and mentoring peers.")
+
+    gaps = [
+        (n, slf - s, slf, s)
+        for n, s, slf, _ in valid
+        if slf is not None and abs(slf - s) >= 0.75
+    ]
+    if gaps:
+        top_gap = sorted(gaps, key=lambda x: abs(x[1]), reverse=True)[0]
+        direction = "higher" if top_gap[1] > 0 else "lower"
+        lines.append(
+            f"• Perception Alignment: In {top_gap[0]}, Self rating ({top_gap[2]:.2f}) is notably {direction} "
+            f"than the All-Except-Self average ({top_gap[3]:.2f}); align expectations through targeted feedback."
+        )
+    return lines
 
 
 def build_360_report_pages(
     user_code: str,
     comp_stats: list[dict],
     rater_avgs: list[tuple[str, float | None]],
+    user_name: str = "",
+    month_year: str = "",
+    sheet2_info: list[tuple[str, str]] | None = None,
 ) -> list[Image.Image]:
-    """Build multi-page 360° report images (Page 1: Overview & Charts, Page 2: Details, Page 3: Improvement Plan)."""
-    f_h1 = _load_font(34, bold=True)
-    f_h2 = _load_font(22, bold=True)
-    f_sub = _load_font(18, bold=False)
-    f_kpi_lbl = _load_font(15, bold=True)
-    f_kpi_val = _load_font(28, bold=True)
-    f_tbl_h = _load_font(15, bold=True)
-    f_tbl = _load_font(15, bold=False)
-    f_tbl_b = _load_font(15, bold=True)
-    f_body = _load_font(16, bold=False)
-    f_body_b = _load_font(16, bold=True)
-
+    """Build the 13-page 360° Feedback Report matching the sample PDF structure."""
     content_w = PAGE_W - 2 * MARGIN
-    date_str = datetime.now().strftime("%d %b %Y")
+    cx = PAGE_W // 2
+    display_name = user_name.strip() or f"Code: {user_code}"
+    display_date = month_year.strip() or datetime.now().strftime("%B %Y")
 
-    # Compute overall KPIs
-    valid_totals = [c["total_avg"] for c in comp_stats if c["total_avg"] is not None]
-    valid_selfs = [c["self_avg"] for c in comp_stats if c["self_avg"] is not None]
-    valid_stds = [c["std_comp"] for c in comp_stats if c["std_comp"] is not None]
+    f_cover = _load_font(44, bold=False)
+    f_h1_red = _load_font(28, bold=True)
+    f_sec = _load_font(19, bold=True)
+    f_sub = _load_font(16, bold=False)
+    f_body = _load_font(16, bold=False)
 
-    overall_total = sum(valid_totals) / len(valid_totals) if valid_totals else None
-    overall_self = sum(valid_selfs) / len(valid_selfs) if valid_selfs else None
-    overall_std = sum(valid_stds) / len(valid_stds) if valid_stds else None
-    above_count = sum(
-        1
-        for c in comp_stats
-        if c["total_avg"] is not None
-        and c["std_comp"] is not None
-        and c["total_avg"] >= c["std_comp"]
-    )
+    rater_cols = [name for name, _ in rater_avgs]
+    if not rater_cols:
+        rater_cols = ["Self", "Reporting Manager", "Manager of Manager", "Peers", "Direct Reportee"]
 
-    # ==================== PAGE 1: EXECUTIVE SUMMARY & VISUAL GRAPHICS ====================
-    p1 = Image.new("RGB", (PAGE_W, PAGE_H), "#f8fafc")
-    d1 = ImageDraw.Draw(p1)
+    pages: list[Image.Image] = []
 
-    # Header Banner
-    d1.rectangle((0, 0, PAGE_W, 148), fill="#0f172a")
-    d1.text((MARGIN, 34), "360° DEGREE FEEDBACK REPORT", fill="#ffffff", font=f_h1)
-    d1.text(
-        (MARGIN, 84),
-        f"Participant Code: {user_code}   |   Generated: {date_str}",
-        fill="#cbd5e1",
-        font=f_sub,
-    )
+    # ==================== PAGE 1: COVER PAGE ====================
+    p1, d1 = _new_bordered_page()
+    _draw_centered_text(d1, cx, 130, "Detailed 360 Degree Feedback", f_cover, fill=DARK_RED)
+    _draw_centered_text(d1, cx, 210, "Report", f_cover, fill=DARK_RED)
+    _draw_centered_text(d1, cx, 300, "for", f_cover, fill=DARK_RED)
+    _draw_centered_text(d1, cx, 390, display_name, f_cover, fill=DARK_RED)
+    _draw_centered_text(d1, cx, 1140, display_date, f_cover, fill=DARK_RED)
+    pages.append(p1)
 
-    # KPI Cards Row
-    kpi_y = 162
-    kpi_h = 86
-    kpi_gap = 16
-    kpi_w = (content_w - 3 * kpi_gap) // 4
-    kpis = [
-        (
-            "Overall Competency Avg",
-            f"{overall_total:.2f}" if overall_total is not None else "-",
-            "#1d4ed8",
-        ),
-        (
-            "Standard Benchmark Avg",
-            f"{overall_std:.2f}" if overall_std is not None else "-",
-            "#334155",
-        ),
-        (
-            "Overall Self Avg",
-            f"{overall_self:.2f}" if overall_self is not None else "-",
-            "#d97706",
-        ),
-        (
-            "Competencies >= Std",
-            f"{above_count} / {len(comp_stats)}",
-            "#15803d" if above_count >= len(comp_stats) / 2 else "#b91c1c",
-        ),
+    # ==================== PAGE 2: RESPONSE RATE & RATING SCALE ====================
+    p2, d2 = _new_bordered_page()
+    _draw_centered_text(d2, cx, 95, "Your 360 Degree Results", f_h1_red, fill=DARK_RED, underline=True)
+    d2.text((MARGIN, 185), "Response Rate", fill=BLACK, font=f_sec)
+    resp_rows = _extract_response_rates(rater_cols, sheet2_info)
+    _draw_table(d2, MARGIN, 240, [420, 320], resp_rows, header_rows=0, row_height=36, center_cols={0, 1})
+
+    d2.text((MARGIN, 520), "Rating Scale Used", fill=BLACK, font=f_sec)
+    scale_rows = [
+        ["> 0 - 1", "(C) Poor Performance"],
+        ["> 1 - 2", "(B) Below Expectations"],
+        ["> 2 - 3", "(A) Meets Expectations"],
+        ["> 3 - 4", "(A+) Significantly Meets Expectations"],
+        ["> 4 - 5", "(E) Exceeds Expectations"],
     ]
-    for i, (klbl, kval, kcol) in enumerate(kpis):
-        kx = MARGIN + i * (kpi_w + kpi_gap)
-        _draw_rounded_rect(
-            d1, (kx, kpi_y, kx + kpi_w, kpi_y + kpi_h), 10, fill="#ffffff", outline="#cbd5e1"
-        )
-        d1.text((kx + 16, kpi_y + 12), klbl, fill="#64748b", font=f_kpi_lbl)
-        d1.text((kx + 16, kpi_y + 38), kval, fill=kcol, font=f_kpi_val)
+    _draw_table(d2, MARGIN, 570, [320, 420], scale_rows, header_rows=0, row_height=36, center_cols={0, 1})
+    pages.append(p2)
 
-    # Side-by-Side Row: Radar Chart (Left) + Rater Breakdown (Right)
-    half_w = (content_w - 20) // 2
-    _draw_radar_chart(p1, d1, MARGIN, 266, half_w, 396, comp_stats)
-    _draw_rater_bar_chart(d1, MARGIN + half_w + 20, 266, half_w, 396, rater_avgs)
+    # ==================== PAGE 3: OVERALL ELEMENT WISE SCORECARD ====================
+    p3, d3 = _new_bordered_page()
+    d3.text((MARGIN + 20, 110), "1.   Overall Element Wise Scorecard", fill=BLACK, font=f_sec)
+    p3_rows = [["Element", "Average Score"]]
+    for c in comp_stats:
+        v = c.get("total_avg")
+        p3_rows.append([c["name"], f"{v:.2f}" if v is not None else "-"])
+    tbl_end = _draw_table(d3, MARGIN, 195, [540, 340], p3_rows, header_rows=1, row_height=36, center_cols={0, 1})
+    _draw_vertical_bar_chart(d3, MARGIN, max(tbl_end + 90, 610), content_w, 460, comp_stats)
+    pages.append(p3)
 
-    # Visual Graphic 3: Grouped Bar Chart
-    _draw_grouped_bar_chart(d1, MARGIN, 680, content_w, 370, comp_stats)
-
-    # Competency Summary Table
-    tbl_y = 1068
-    _draw_rounded_rect(
-        d1, (MARGIN, tbl_y, PAGE_W - MARGIN, tbl_y + 390), 10, fill="#ffffff", outline="#cbd5e1"
-    )
-    d1.text((MARGIN + 20, tbl_y + 14), "Competency Score Summary", fill="#0f172a", font=f_h2)
-
-    cols = [
-        ("Competency", 370),
-        ("Self Avg", 120),
-        ("Total Avg", 120),
-        ("Standard", 120),
-        ("Gap (Diff)", 140),
-        ("Status", 200),
-    ]
-    hy = tbl_y + 56
-    d1.rectangle((MARGIN + 16, hy, PAGE_W - MARGIN - 16, hy + 36), fill="#0f172a")
-    cx = MARGIN + 24
-    for cname, cw in cols:
-        d1.text((cx, hy + 8), cname, fill="#ffffff", font=f_tbl_h)
-        cx += cw
-
-    ry = hy + 40
-    for idx, item in enumerate(comp_stats):
-        bg = "#ffffff" if idx % 2 == 0 else "#f8fafc"
-        d1.rectangle((MARGIN + 16, ry, PAGE_W - MARGIN - 16, ry + 42), fill=bg)
-        t_val = item["total_avg"]
-        s_val = item["self_avg"]
-        std_val = item["std_comp"]
-        diff = (t_val - std_val) if (t_val is not None and std_val is not None) else None
-
-        status = "-"
-        st_col = "#64748b"
-        if diff is not None:
-            if diff > 0.005:
-                status = "Above Standard"
-                st_col = "#15803d"
-            elif diff < -0.005:
-                status = "Needs Improvement"
-                st_col = "#b91c1c"
-            else:
-                status = "On Par"
-                st_col = "#1d4ed8"
-
-        row_vals = [
-            (item["name"], "#0f172a", f_tbl_b),
-            (f"{s_val:.2f}" if s_val is not None else "-", "#1e293b", f_tbl),
-            (f"{t_val:.2f}" if t_val is not None else "-", "#1e293b", f_tbl_b),
-            (f"{std_val:.1f}" if std_val is not None else "-", "#475569", f_tbl),
-            (
-                f"{diff:+.2f}" if diff is not None else "-",
-                st_col,
-                f_tbl_b,
-            ),
-            (status, st_col, f_tbl_b),
+    # ==================== PAGE 4: GROUP WISE SCORECARD + SPIDER CHART ====================
+    p4, d4 = _new_bordered_page()
+    d4.text((MARGIN + 20, 100), "2.   Group Wise Overall Element Wise Scorecard", fill=BLACK, font=f_sec)
+    display_raters = rater_cols[:5]
+    p4_rows = [[""] + display_raters]
+    for c in comp_stats:
+        r_scores = c.get("rater_scores") or {}
+        row = [c["name"]] + [
+            f"{r_scores[rn]:.2f}" if r_scores.get(rn) is not None else "-"
+            for rn in display_raters
         ]
-        cx = MARGIN + 24
-        for (txt, col, fnt), (_, cw) in zip(row_vals, cols):
-            d1.text((cx, ry + 11), txt, fill=col, font=fnt)
-            cx += cw
-        ry += 44
-
-    # ==================== PAGE 2: GAP CHART & STATEMENT DETAILS ====================
-    p2 = Image.new("RGB", (PAGE_W, PAGE_H), "#f8fafc")
-    d2 = ImageDraw.Draw(p2)
-
-    d2.rectangle((0, 0, PAGE_W, 106), fill="#0f172a")
-    d2.text(
-        (MARGIN, 28),
-        f"DETAILED STATEMENT ANALYSIS  —  Code: {user_code}",
-        fill="#ffffff",
-        font=f_h2,
+        p4_rows.append(row)
+    c_w0 = 300
+    r_w = (content_w - c_w0) // max(len(display_raters), 1)
+    tbl_end4 = _draw_table(
+        d4,
+        MARGIN,
+        155,
+        [c_w0] + [r_w] * len(display_raters),
+        p4_rows,
+        header_rows=1,
+        row_height=36,
+        font_size=14,
+        center_cols=set(range(len(display_raters) + 1)),
     )
-    d2.text(
-        (MARGIN, 62),
-        "Gap-to-Standard Visual & Statement-by-Statement Comparison",
-        fill="#cbd5e1",
+    _draw_spider_chart_5series(d4, MARGIN - 20, max(tbl_end4 + 75, 560), content_w + 40, 440, comp_stats, display_raters)
+    pages.append(p4)
+
+    # ==================== PAGE 5: ALL EXCEPT SELF SCORECARD ====================
+    p5, d5 = _new_bordered_page()
+    d5.text((MARGIN + 20, 100), "3.   All Except Self Scorecard – Overall Element Wise", fill=BLACK, font=f_sec)
+    p5_rows = [["Element", "Self", "All Except Self"]]
+    for c in comp_stats:
+        slf = c.get("self_avg")
+        aes = c.get("all_except_self_avg")
+        p5_rows.append([
+            c["name"],
+            f"{slf:.2f}" if slf is not None else "-",
+            f"{aes:.2f}" if aes is not None else "-",
+        ])
+    tbl_end5 = _draw_table(
+        d5, MARGIN, 155, [480, 200, 200], p5_rows, header_rows=1, row_height=36, center_cols={0, 1, 2}
+    )
+    _draw_horizontal_paired_bar_chart(d5, MARGIN - 20, max(tbl_end5 + 70, 520), content_w + 40, 450, comp_stats)
+    pages.append(p5)
+
+    # ==================== PAGES 6-8: DETAILED REVIEW (2 PER PAGE) ====================
+    for page_idx in range(3):
+        chunk = comp_stats[page_idx * 2 : page_idx * 2 + 2]
+        if not chunk:
+            break
+        px, dx = _new_bordered_page()
+        y_cursor = 95
+        if page_idx == 0:
+            _draw_centered_text(dx, cx, y_cursor, "Detailed Review", f_h1_red, fill=DARK_RED, underline=True)
+            y_cursor += 75
+
+        for local_i, comp in enumerate(chunk):
+            comp_num = page_idx * 2 + local_i + 1
+            dx.text((MARGIN + 10, y_cursor), f"{comp_num}.   {comp['name']}", fill=BLACK, font=f_sec)
+            y_cursor += 42
+
+            r_scores = comp.get("rater_scores") or {}
+            aes = comp.get("all_except_self_avg")
+            cols_hdr = display_raters + ["All Except Self"]
+            vals_row = [
+                f"{r_scores[rn]:.2f}" if r_scores.get(rn) is not None else "-"
+                for rn in display_raters
+            ] + [f"{aes:.2f}" if aes is not None else "-"]
+
+            tbl_rows = [[comp["name"]] + [""] * (len(cols_hdr) - 1), cols_hdr, vals_row]
+            cw = content_w // len(cols_hdr)
+            # Draw merged title row manually, then 2-row table
+            dx.rectangle((MARGIN, y_cursor, MARGIN + cw * len(cols_hdr), y_cursor + 34), fill="#FFFFFF", outline="#374151", width=1)
+            _draw_centered_text(dx, MARGIN + (cw * len(cols_hdr)) // 2, y_cursor + 7, comp["name"], _load_font(15, bold=True))
+            tbl_end_c = _draw_table(
+                dx,
+                MARGIN,
+                y_cursor + 34,
+                [cw] * len(cols_hdr),
+                [cols_hdr, vals_row],
+                header_rows=1,
+                row_height=34,
+                font_size=14,
+                center_cols=set(range(len(cols_hdr))),
+            )
+
+            bars = [(rn, r_scores.get(rn)) for rn in display_raters] + [("All Except Self", aes)]
+            chart_y = tbl_end_c + 24
+            _draw_single_comp_hbar_chart(dx, MARGIN - 10, chart_y, content_w + 20, 320, bars)
+            y_cursor = chart_y + 365
+
+        pages.append(px)
+
+    # ==================== PAGE 9: TOP STRENGTHS AND DEVELOPMENT AREAS ====================
+    p9, d9 = _new_bordered_page()
+    d9.text((MARGIN, 95), "Top Strengths and Development Areas", fill=BLACK, font=f_sec)
+
+    buckets = [
+        ("Areas of Concern\n(0.00 - 1.00)\nC - Poor", "#FF0000", "#FFFFFF"),
+        ("Immediate\nDevelopment Area\n(>1.00 - 2.00)\nB - Below", "#FFC000", BLACK),
+        ("Development Area\n(>2.00 - 3.00)\nA - Meets", "#FFFF00", BLACK),
+        ("Areas of Strength\n(>3.00 - 4.00)\nA+ - Significantly\nMeets", "#92D050", BLACK),
+        ("Areas of\nSustainable\nStrength\n(>4.00 - 5.00)\nE - Exceeds", "#00B050", "#FFFFFF"),
+    ]
+    col_w9 = content_w // 5
+    hdr_y9 = 155
+    hdr_h9 = 126
+    f_b_hdr = _load_font(14, bold=True)
+    f_b_cell = _load_font(14, bold=False)
+
+    for b_idx, (title, bg, fg) in enumerate(buckets):
+        bx = MARGIN + b_idx * col_w9
+        d9.rectangle((bx, hdr_y9, bx + col_w9, hdr_y9 + hdr_h9), fill=bg, outline="#374151", width=1)
+        lines = title.split("\n")
+        ty = hdr_y9 + 12
+        for line in lines:
+            lw, _ = _text_size(d9, line, f_b_hdr)
+            d9.text((bx + (col_w9 - lw) // 2, ty), line, fill=fg, font=f_b_hdr)
+            ty += 20
+
+    ry9 = hdr_y9 + hdr_h9
+    row_h9 = 72
+    for c in comp_stats:
+        score = c.get("all_except_self_avg")
+        if score is None:
+            score = c.get("total_avg")
+        if score is None:
+            b_match = -1
+        elif score <= 1.0:
+            b_match = 0
+        elif score <= 2.0:
+            b_match = 1
+        elif score <= 3.0:
+            b_match = 2
+        elif score <= 4.0:
+            b_match = 3
+        else:
+            b_match = 4
+
+        for b_idx in range(5):
+            bx = MARGIN + b_idx * col_w9
+            d9.rectangle((bx, ry9, bx + col_w9, ry9 + row_h9), fill="#FFFFFF", outline="#374151", width=1)
+            if b_idx == b_match:
+                wrapped = _wrap_text(d9, c["name"], f_b_cell, col_w9 - 14)[:3]
+                ty = ry9 + (row_h9 - len(wrapped) * 19) // 2
+                for line in wrapped:
+                    lw, _ = _text_size(d9, line, f_b_cell)
+                    d9.text((bx + (col_w9 - lw) // 2, ty), line, fill=BLACK, font=f_b_cell)
+                    ty += 19
+        ry9 += row_h9
+
+    ay = ry9 + 48
+    d9.text((MARGIN, ay), "Analysis of the Above Results:", fill=BLACK, font=f_sec)
+    ay += 38
+    for para in _generate_analysis_paragraphs(comp_stats):
+        for line in _wrap_text(d9, para, f_body, content_w):
+            if ay > PAGE_H - 90:
+                break
+            d9.text((MARGIN, ay), line, fill=BLACK, font=f_body)
+            ay += 24
+        ay += 10
+    pages.append(p9)
+
+    # ==================== PAGE 10: INDIVIDUAL DEVELOPMENT PLAN (1 BOX) ====================
+    def _draw_idp_box(draw: ImageDraw.ImageDraw, x: int, y: int, w: int) -> int:
+        lbl_w = 180
+        val_w = w - lbl_w
+        rows_spec = [
+            ("Competence", 48),
+            ("Development\nNeed", 170),
+            ("How to\nachieve this", 170),
+            ("Target Date", 48),
+        ]
+        f_idp = _load_font(16, bold=True)
+        cy = y
+        for lbl, rh in rows_spec:
+            draw.rectangle((x, cy, x + lbl_w, cy + rh), fill="#FFFFFF", outline="#374151", width=1)
+            draw.rectangle((x + lbl_w, cy, x + w, cy + rh), fill="#FFFFFF", outline="#374151", width=1)
+            lines = lbl.split("\n")
+            ty = cy + (rh - len(lines) * 22) // 2
+            for line in lines:
+                lw, _ = _text_size(draw, line, f_idp)
+                draw.text((x + (lbl_w - lw) // 2, ty), line, fill=BLACK, font=f_idp)
+                ty += 22
+            cy += rh
+        return cy
+
+    p10, d10 = _new_bordered_page()
+    _draw_centered_text(d10, cx, 95, "Individual Development Plan", f_h1_red, fill=DARK_RED, underline=True)
+    d10.text(
+        (MARGIN, 175),
+        "Detailed competency wise results (listed after this section) provides more details where necessary",
+        fill=BLACK,
         font=f_sub,
     )
+    _draw_idp_box(d10, MARGIN, 230, content_w)
+    pages.append(p10)
 
-    half_w2 = (content_w - 20) // 2
-    _draw_gap_chart(d2, MARGIN, 126, half_w2, 326, comp_stats)
-    _draw_dumbbell_chart(d2, MARGIN + half_w2 + 20, 126, half_w2, 326, comp_stats)
+    # ==================== PAGE 11: INDIVIDUAL DEVELOPMENT PLAN (2 BOXES) ====================
+    p11, d11 = _new_bordered_page()
+    box1_end = _draw_idp_box(d11, MARGIN, 100, content_w)
+    _draw_idp_box(d11, MARGIN, box1_end + 65, content_w)
+    pages.append(p11)
 
-    has_statements = any(c.get("statements") for c in comp_stats)
+    # ==================== PAGE 12: NOTES ====================
+    p12, d12 = _new_bordered_page()
+    f_notes = _load_font(22, bold=False)
+    nw, nh = _text_size(d12, "Notes:", f_notes)
+    d12.text((MARGIN, 100), "Notes:", fill=DARK_RED, font=f_notes)
+    d12.line([(MARGIN, 100 + nh + 3), (MARGIN + nw, 100 + nh + 3)], fill=DARK_RED, width=2)
+    pages.append(p12)
 
-    # Page 2 Details Table
-    st_y = 472
-    if has_statements:
-        d2.text((MARGIN, st_y), "Statement-Level Scores vs. Standard Benchmark", fill="#0f172a", font=f_h2)
-        cy = st_y + 38
-
-        for item in comp_stats:
-            if cy > PAGE_H - 180:
-                break
-            hdr_bg = item["color"]
-            d2.rectangle((MARGIN, cy, PAGE_W - MARGIN, cy + 32), fill=hdr_bg)
-            d2.text((MARGIN + 12, cy + 6), item["name"], fill="#0f172a", font=f_tbl_b)
-            d2.text((MARGIN + 640, cy + 6), "Self", fill="#334155", font=f_tbl_b)
-            d2.text((MARGIN + 730, cy + 6), "Stmt Avg", fill="#334155", font=f_tbl_b)
-            d2.text((MARGIN + 850, cy + 6), "Standard", fill="#334155", font=f_tbl_b)
-            d2.text((MARGIN + 970, cy + 6), "Diff", fill="#334155", font=f_tbl_b)
-            cy += 34
-
-            for st in item["statements"]:
-                lines = _wrap_text(d2, st["text"], f_tbl, 595)[:2]
-                row_h = max(30, 10 + len(lines) * 20)
-                d2.rectangle(
-                    (MARGIN, cy, PAGE_W - MARGIN, cy + row_h),
-                    fill="#ffffff",
-                    outline="#e2e8f0",
-                )
-                for l_i, line in enumerate(lines):
-                    d2.text((MARGIN + 12, cy + 5 + l_i * 20), line, fill="#1e293b", font=f_tbl)
-
-                self_t = f"{st['self']:.1f}" if st["self"] is not None else "-"
-                avg_t = f"{st['avg']:.2f}" if st["avg"] is not None else "-"
-                std_t = f"{st['std']:.1f}" if st["std"] is not None else "-"
-                diff_v = (
-                    (st["avg"] - st["std"])
-                    if (st["avg"] is not None and st["std"] is not None)
-                    else None
-                )
-                diff_t = f"{diff_v:+.2f}" if diff_v is not None else "-"
-                d_col = (
-                    "#15803d"
-                    if (diff_v is not None and diff_v >= 0)
-                    else ("#b91c1c" if diff_v is not None else "#64748b")
-                )
-
-                d2.text((MARGIN + 645, cy + 7), self_t, fill="#1e293b", font=f_tbl)
-                d2.text((MARGIN + 740, cy + 7), avg_t, fill="#0369a1", font=f_tbl_b)
-                d2.text((MARGIN + 865, cy + 7), std_t, fill="#475569", font=f_tbl)
-                d2.text((MARGIN + 970, cy + 7), diff_t, fill=d_col, font=f_tbl_b)
-                cy += row_h
-            cy += 8
-    else:
-        d2.text((MARGIN, st_y), "Combined Competency & Rater Score Matrix", fill="#0f172a", font=f_h2)
-        cy = st_y + 40
-        rater_names = [r_name for r_name, _ in rater_avgs[:6]]
-        comp_col_w = 270
-        other_cols = len(rater_names) + 3  # raters + Avg + Std + Diff
-        num_col_w = max(72, (content_w - comp_col_w) // max(other_cols, 1))
-
-        d2.rectangle((MARGIN, cy, PAGE_W - MARGIN, cy + 40), fill="#0f172a")
-        d2.text((MARGIN + 10, cy + 10), "Competency", fill="#ffffff", font=f_tbl_b)
-        cx = MARGIN + comp_col_w
-        for rn in rater_names:
-            short_rn = textwrap.shorten(rn, width=10, placeholder=".")
-            d2.text((cx, cy + 10), short_rn, fill="#ffffff", font=f_tbl_b)
-            cx += num_col_w
-        for lbl in ("Avg", "Std", "Diff"):
-            d2.text((cx, cy + 10), lbl, fill="#ffffff", font=f_tbl_b)
-            cx += num_col_w
-        cy += 42
-
-        for idx, item in enumerate(comp_stats):
-            bg = "#ffffff" if idx % 2 == 0 else "#f8fafc"
-            d2.rectangle((MARGIN, cy, PAGE_W - MARGIN, cy + 44), fill=bg, outline="#e2e8f0")
-            d2.text((MARGIN + 10, cy + 12), textwrap.shorten(item["name"], width=30, placeholder=".."), fill="#0f172a", font=f_tbl_b)
-            cx = MARGIN + comp_col_w
-            r_scores = item.get("rater_scores") or {}
-            for rn in rater_names:
-                rv = r_scores.get(rn)
-                d2.text((cx + 8, cy + 12), f"{rv:.1f}" if rv is not None else "-", fill="#1e293b", font=f_tbl)
-                cx += num_col_w
-            t_v = item["total_avg"]
-            s_v = item["std_comp"]
-            diff_v = (t_v - s_v) if (t_v is not None and s_v is not None) else None
-            d_col = "#15803d" if (diff_v is not None and diff_v >= 0) else ("#b91c1c" if diff_v is not None else "#64748b")
-            d2.text((cx + 4, cy + 12), f"{t_v:.2f}" if t_v is not None else "-", fill="#0369a1", font=f_tbl_b)
-            cx += num_col_w
-            d2.text((cx + 4, cy + 12), f"{s_v:.1f}" if s_v is not None else "-", fill="#475569", font=f_tbl)
-            cx += num_col_w
-            d2.text((cx + 4, cy + 12), f"{diff_v:+.2f}" if diff_v is not None else "-", fill=d_col, font=f_tbl_b)
-            cy += 46
-
-    # ==================== PAGE 3: AREAS FOR IMPROVEMENT (DEDICATED PAGE) ====================
-    p3 = Image.new("RGB", (PAGE_W, PAGE_H), "#f8fafc")
-    d3 = ImageDraw.Draw(p3)
-
-    d3.rectangle((0, 0, PAGE_W, 120), fill="#991b1b")
-    d3.text(
-        (MARGIN, 28),
-        "AREAS WHERE IMPROVEMENT IS NEEDED",
-        fill="#ffffff",
-        font=f_h1,
+    # ==================== PAGE 13: SELF-LEARNING REPOSITORY ====================
+    p13, d13 = _new_bordered_page()
+    _draw_centered_text(d13, cx, 95, "Self-Learning Repository", f_h1_red, fill=DARK_RED, underline=True)
+    sub_txt = "Basis your areas of development please refer to this competency wise self-learning/reading that can be of help."
+    sy = 165
+    for line in _wrap_text(d13, sub_txt, f_sub, content_w):
+        d13.text((MARGIN, sy), line, fill=BLACK, font=f_sub)
+        sy += 24
+    col_l = 320
+    col_r = content_w - col_l
+    _draw_table(
+        d13,
+        MARGIN,
+        sy + 20,
+        [col_l, col_r],
+        [["Competency", "Learning Material"], ["", ""], ["", ""], ["", ""]],
+        header_rows=1,
+        row_height=175,
+        center_cols={0, 1},
     )
-    d3.text(
-        (MARGIN, 74),
-        f"Participant Code: {user_code}   |   Prioritized by Gap Below Standard Benchmark",
-        fill="#fecaca",
-        font=f_sub,
-    )
-
-    iy = 144
-
-    # Section 1: Competencies Below Standard
-    below_comps = [
-        c
-        for c in comp_stats
-        if c["total_avg"] is not None
-        and c["std_comp"] is not None
-        and c["total_avg"] < c["std_comp"]
-    ]
-    below_comps.sort(key=lambda c: c["total_avg"] - c["std_comp"])
-
-    d3.text(
-        (MARGIN, iy),
-        f"1. Competencies Below Standard ({len(below_comps)} identified)",
-        fill="#0f172a",
-        font=f_h2,
-    )
-    iy += 36
-
-    if not below_comps:
-        _draw_rounded_rect(
-            d3, (MARGIN, iy, PAGE_W - MARGIN, iy + 56), 8, fill="#dcfce7", outline="#86efac"
-        )
-        d3.text(
-            (MARGIN + 18, iy + 16),
-            "All competencies meet or exceed the standard benchmark!",
-            fill="#15803d",
-            font=f_body_b,
-        )
-        iy += 76
-    else:
-        for c in below_comps:
-            gap = c["total_avg"] - c["std_comp"]
-            self_gap_note = ""
-            if c["self_avg"] is not None and c["self_avg"] - c["total_avg"] >= 0.4:
-                self_gap_note = (
-                    f"  |  Perception Gap: Self ({c['self_avg']:.2f}) is higher than "
-                    f"overall rating ({c['total_avg']:.2f})"
-                )
-            box_h = 68
-            _draw_rounded_rect(
-                d3, (MARGIN, iy, PAGE_W - MARGIN, iy + box_h), 8, fill="#ffffff", outline="#fca5a5"
-            )
-            d3.rectangle((MARGIN, iy, MARGIN + 8, iy + box_h), fill="#dc2626")
-            d3.text((MARGIN + 22, iy + 10), c["name"], fill="#991b1b", font=f_body_b)
-            d3.text(
-                (MARGIN + 22, iy + 36),
-                f"Actual Avg: {c['total_avg']:.2f}   |   Standard: {c['std_comp']:.1f}   |   "
-                f"Gap: {gap:.2f}{self_gap_note}",
-                fill="#334155",
-                font=f_body,
-            )
-            iy += box_h + 10
-
-    iy += 14
-
-    # Section 2: Specific Statements Below Standard (or Lowest Raters when no statements)
-    if has_statements:
-        below_stmts = []
-        for c in comp_stats:
-            for st in c["statements"]:
-                if st["avg"] is not None and st["std"] is not None and st["avg"] < st["std"]:
-                    below_stmts.append(
-                        {
-                            "comp": c["name"],
-                            "text": st["text"],
-                            "avg": st["avg"],
-                            "std": st["std"],
-                            "gap": st["avg"] - st["std"],
-                            "lowest_rater": st.get("lowest_rater", ""),
-                        }
-                    )
-        below_stmts.sort(key=lambda s: s["gap"])
-
-        d3.text(
-            (MARGIN, iy),
-            f"2. Priority Statements Requiring Focus (Top {min(len(below_stmts), 8)} of {len(below_stmts)})",
-            fill="#0f172a",
-            font=f_h2,
-        )
-        iy += 36
-
-        if not below_stmts:
-            _draw_rounded_rect(
-                d3, (MARGIN, iy, PAGE_W - MARGIN, iy + 56), 8, fill="#dcfce7", outline="#86efac"
-            )
-            d3.text(
-                (MARGIN + 18, iy + 16),
-                "No individual statements fell below the standard benchmark.",
-                fill="#15803d",
-                font=f_body_b,
-            )
-            iy += 76
-        else:
-            for idx, st in enumerate(below_stmts[:8], start=1):
-                if iy > PAGE_H - 220:
-                    break
-                wrapped = _wrap_text(d3, st["text"], f_body, content_w - 44)[:2]
-                box_h = 46 + len(wrapped) * 22
-                _draw_rounded_rect(
-                    d3, (MARGIN, iy, PAGE_W - MARGIN, iy + box_h), 8, fill="#ffffff", outline="#cbd5e1"
-                )
-                hdr_line = (
-                    f"{idx}. [{st['comp']}]   Avg: {st['avg']:.2f} vs Std: {st['std']:.1f}   "
-                    f"(Gap: {st['gap']:.2f})"
-                )
-                if st["lowest_rater"]:
-                    hdr_line += f"   |   Lowest Rater: {st['lowest_rater']}"
-                d3.text((MARGIN + 16, iy + 8), hdr_line, fill="#b91c1c", font=f_tbl_b)
-                for l_i, line in enumerate(wrapped):
-                    d3.text((MARGIN + 16, iy + 34 + l_i * 22), line, fill="#1e293b", font=f_body)
-                iy += box_h + 10
-    else:
-        d3.text(
-            (MARGIN, iy),
-            "2. Lowest Rater & Competency Breakdown",
-            fill="#0f172a",
-            font=f_h2,
-        )
-        iy += 36
-        for idx, c in enumerate(comp_stats, start=1):
-            if iy > PAGE_H - 200:
-                break
-            box_h = 54
-            _draw_rounded_rect(
-                d3, (MARGIN, iy, PAGE_W - MARGIN, iy + box_h), 8, fill="#ffffff", outline="#cbd5e1"
-            )
-            avg_s = f"{c['total_avg']:.2f}" if c["total_avg"] is not None else "-"
-            std_s = f"{c['std_comp']:.1f}" if c["std_comp"] is not None else "-"
-            low_s = c.get("lowest_rater") or "-"
-            line = f"{idx}. {c['name']}   |   Avg: {avg_s} vs Std: {std_s}   |   Lowest Rater: {low_s}"
-            d3.text((MARGIN + 16, iy + 16), line, fill="#1e293b", font=f_body)
-            iy += box_h + 8
-
-    # Section 3: Strengths Callout (Above Standard)
-    above_comps = [
-        c
-        for c in comp_stats
-        if c["total_avg"] is not None
-        and c["std_comp"] is not None
-        and c["total_avg"] >= c["std_comp"]
-    ]
-    if iy < PAGE_H - 150:
-        iy += 8
-        d3.text((MARGIN, iy), "3. Key Strengths (At or Above Standard)", fill="#0f172a", font=f_h2)
-        iy += 34
-        if above_comps:
-            txt = "  |  ".join(
-                f"{c['name']}: {c['total_avg']:.2f} (Std {c['std_comp']:.1f}, +{c['total_avg'] - c['std_comp']:.2f})"
-                for c in above_comps
-            )
-        else:
-            txt = "Focus on lifting core competencies above standard benchmarks."
-        wrapped_s = _wrap_text(d3, txt, f_body, content_w - 32)[:2]
-        sh = 24 + len(wrapped_s) * 22
-        _draw_rounded_rect(
-            d3, (MARGIN, iy, PAGE_W - MARGIN, iy + sh), 8, fill="#dcfce7", outline="#86efac"
-        )
-        for l_i, line in enumerate(wrapped_s):
-            d3.text((MARGIN + 16, iy + 12 + l_i * 22), line, fill="#14532d", font=f_body_b)
-
-    pages = [p1, p2, p3]
-    for idx, page in enumerate(pages, start=1):
-        _draw_page_footer(ImageDraw.Draw(page), user_code, idx, len(pages))
+    pages.append(p13)
 
     return pages
 
@@ -1110,7 +796,7 @@ def save_360_report_pdf(pages: list[Image.Image], output_path: str) -> None:
     rgb_pages[0].save(
         output_path,
         "PDF",
-        resolution=150.0,
+        resolution=130.0,
         save_all=True,
         append_images=rgb_pages[1:],
     )
@@ -1120,9 +806,19 @@ def render_360_report_pdf_bytes(
     user_code: str,
     comp_stats: list[dict],
     rater_avgs: list[tuple[str, float | None]],
+    user_name: str = "",
+    month_year: str = "",
+    sheet2_info: list[tuple[str, str]] | None = None,
 ) -> bytes:
     """Render the 360-degree report and return the PDF as in-memory bytes."""
-    pages = build_360_report_pages(user_code, comp_stats, rater_avgs)
+    pages = build_360_report_pages(
+        user_code,
+        comp_stats,
+        rater_avgs,
+        user_name=user_name,
+        month_year=month_year,
+        sheet2_info=sheet2_info,
+    )
     if not pages:
         raise ValueError("No report pages to save.")
     rgb_pages = [p.convert("RGB") for p in pages]
@@ -1130,7 +826,7 @@ def render_360_report_pdf_bytes(
     rgb_pages[0].save(
         buf,
         "PDF",
-        resolution=150.0,
+        resolution=130.0,
         save_all=True,
         append_images=rgb_pages[1:],
     )

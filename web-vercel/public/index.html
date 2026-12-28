@@ -445,6 +445,16 @@
             <button class="tab active" data-view="cards" type="button">Competency Cards</button>
             <button class="tab" data-view="table" type="button">Raw Data</button>
           </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;color:var(--muted);">
+            Report Date:
+            <select id="reportMonth" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px;font-size:0.84rem;background:#fff;">
+              <option>January</option><option>February</option><option>March</option>
+              <option>April</option><option>May</option><option>June</option>
+              <option>July</option><option>August</option><option>September</option>
+              <option>October</option><option>November</option><option>December</option>
+            </select>
+            <input id="reportYear" type="number" min="2000" max="2100" style="width:76px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;font-size:0.84rem;" />
+          </label>
           <button id="previewPdfBtn" class="btn btn-outline" type="button">Preview PDF</button>
           <button id="downloadPdfBtn" class="btn btn-accent" type="button">Download 360° PDF</button>
         </div>
@@ -488,6 +498,14 @@
     const contentArea = document.getElementById("contentArea");
     const previewPdfBtn = document.getElementById("previewPdfBtn");
     const downloadPdfBtn = document.getElementById("downloadPdfBtn");
+    const reportMonth = document.getElementById("reportMonth");
+    const reportYear = document.getElementById("reportYear");
+
+    (function initReportDate() {
+      const now = new Date();
+      reportMonth.selectedIndex = now.getMonth();
+      reportYear.value = now.getFullYear();
+    })();
 
     function showStatus(msg, type = "info") {
       if (!msg) {
@@ -774,6 +792,7 @@
           body: JSON.stringify({
             ...state.sourcePayload,
             user_code: state.selectedCode,
+            month_year: `${reportMonth.value} ${reportYear.value}`.trim(),
             preview,
           }),
         });

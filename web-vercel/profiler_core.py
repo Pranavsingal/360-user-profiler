@@ -385,6 +385,7 @@ def build_report_payload(
 
         # Capture per-rater scores on the competency row (used when there are no statements)
         rater_scores: dict[str, float | None] = {}
+        non_self_vals: list[float] = []
         lowest_name = ""
         lowest_score: float | None = None
         for r_name, c_idx in rater_cols:
@@ -398,9 +399,15 @@ def build_report_payload(
                             pass
             r_val = sum(vals_for_rater) / len(vals_for_rater) if vals_for_rater else None
             rater_scores[r_name] = r_val
+            if r_val is not None and r_name.lower() != "self":
+                non_self_vals.append(r_val)
             if r_val is not None and (lowest_score is None or r_val < lowest_score):
                 lowest_score = r_val
                 lowest_name = f"{r_name} ({r_val:.0f})" if r_val.is_integer() else f"{r_name} ({r_val:.2f})"
+
+        all_except_self_avg = (
+            sum(non_self_vals) / len(non_self_vals) if non_self_vals else None
+        )
 
         statements_data = []
         if stmt_col is not None:
@@ -440,6 +447,7 @@ def build_report_payload(
                 "color": COMPETENCY_COLORS.get(comp_key, "#E5E7EB"),
                 "total_avg": total_avg,
                 "self_avg": self_avg,
+                "all_except_self_avg": all_except_self_avg,
                 "std_comp": std_comp,
                 "lowest_rater": lowest_name,
                 "rater_scores": rater_scores,
