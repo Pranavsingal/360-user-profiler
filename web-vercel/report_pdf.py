@@ -14,9 +14,6 @@ PAGE_W = 1080
 PAGE_H = 1528
 BORDER_INSET = 42
 BORDER_COLOR = "#B80000"
-ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
-LOGO_LEFT_PATH = os.path.join(ASSETS_DIR, "company_logo.png")
-LOGO_RIGHT_PATH = os.path.join(ASSETS_DIR, "group_logo.png")
 
 _LOGO_CACHE: dict[tuple[str, int], Image.Image] = {}
 
@@ -26,14 +23,9 @@ def _get_logo(kind: str, target_w: int) -> Image.Image | None:
     if key in _LOGO_CACHE:
         return _LOGO_CACHE[key]
     b64 = COMPANY_LOGO_B64 if kind == "left" else GROUP_LOGO_B64
-    path = LOGO_LEFT_PATH if kind == "left" else LOGO_RIGHT_PATH
-    img: Image.Image | None = None
-    if b64:
-        img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
-    elif os.path.exists(path):
-        img = Image.open(path).convert("RGBA")
-    if img is None:
+    if not b64:
         return None
+    img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
     w, h = img.size
     if w != target_w:
         target_h = max(1, int(h * (target_w / w)))
@@ -852,20 +844,6 @@ def build_360_report_pages(
     )
 
     return pages
-
-
-def save_360_report_pdf(pages: list[Image.Image], output_path: str) -> None:
-    """Save rendered report pages into a single multi-page PDF."""
-    if not pages:
-        raise ValueError("No report pages to save.")
-    rgb_pages = [p.convert("RGB") for p in pages]
-    rgb_pages[0].save(
-        output_path,
-        "PDF",
-        resolution=130.0,
-        save_all=True,
-        append_images=rgb_pages[1:],
-    )
 
 
 def render_360_report_pdf_bytes(
