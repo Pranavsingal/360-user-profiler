@@ -692,6 +692,115 @@ def build_360_report_pages(
             end_y = _draw_single_comp_review_block(dp, MARGIN, cur_y, content_w, c_start + sub_idx + 1, comp)
             cur_y = end_y + 45
 
+    # Page 9: Top Strengths and Development Areas + Analysis of the Above Results
+    d9 = ImageDraw.Draw(pages[8])
+    d9.text((MARGIN, 185), "Top Strengths and Development Areas", fill=BLACK, font=f_sec)
+
+    p9_cols = [
+        ("Areas of Concern\n(0.00 - 1.00)\nC - Poor", "#FF0000", "#FFFFFF"),
+        ("Immediate\nDevelopment Area\n(>1.00 - 2.00)\nB - Below", "#FFC000", BLACK),
+        ("Development Area\n(>2.00 - 3.00)\nA - Meets", "#FFFF00", BLACK),
+        ("Areas of Strength\n(>3.00 - 4.00)\nA+ - Significantly\nMeets", "#92D050", BLACK),
+        ("Areas of\nSustainable\nStrength\n(>4.00 - 5.00)\nE - Exceeds", "#00B050", "#FFFFFF"),
+    ]
+    cw9 = content_w // 5
+    col_w9 = [cw9] * 4 + [content_w - 4 * cw9]
+    hdr_h9 = 115
+    ty9 = 240
+    f_hdr9 = _load_font(14, bold=True)
+    f_cell9 = _load_font(14, bold=False)
+
+    cx9 = MARGIN
+    for ci, (hdr_txt, bg, fg) in enumerate(p9_cols):
+        w_c = col_w9[ci]
+        draw_rect = (cx9, ty9, cx9 + w_c, ty9 + hdr_h9)
+        d9.rectangle(draw_rect, fill=bg, outline="#111827", width=1)
+        lines = hdr_txt.split("\n")
+        ly = ty9 + 10
+        for line in lines:
+            lw, _ = _text_size(d9, line, f_hdr9)
+            d9.text((cx9 + (w_c - lw) // 2, ly), line, fill=fg, font=f_hdr9)
+            ly += 20
+        cx9 += w_c
+    ty9 += hdr_h9
+
+    def _bucket_idx(score: float | None) -> int:
+        if score is None:
+            return 2
+        if score <= 1.0:
+            return 0
+        if score <= 2.0:
+            return 1
+        if score <= 3.0:
+            return 2
+        if score <= 4.0:
+            return 3
+        return 4
+
+    row_h9 = 64
+    strengths_list: list[str] = []
+    meets_list: list[str] = []
+    dev_list: list[str] = []
+    for c in comp_stats:
+        score = c.get("total_avg")
+        b_idx = _bucket_idx(score)
+        cname = c["name"]
+        if b_idx >= 3:
+            strengths_list.append(f"{cname} ({score:.2f})" if score is not None else cname)
+        elif b_idx == 2:
+            meets_list.append(f"{cname} ({score:.2f})" if score is not None else cname)
+        else:
+            dev_list.append(f"{cname} ({score:.2f})" if score is not None else cname)
+
+        cx9 = MARGIN
+        for ci in range(5):
+            w_c = col_w9[ci]
+            d9.rectangle((cx9, ty9, cx9 + w_c, ty9 + row_h9), fill="#FFFFFF", outline="#111827", width=1)
+            if ci == b_idx:
+                lines = _wrap_text(d9, cname, f_cell9, w_c - 14)
+                ly = ty9 + (row_h9 - len(lines) * 20) // 2
+                for line in lines:
+                    lw, _ = _text_size(d9, line, f_cell9)
+                    d9.text((cx9 + (w_c - lw) // 2, ly), line, fill=BLACK, font=f_cell9)
+                    ly += 20
+            cx9 += w_c
+        ty9 += row_h9
+
+    # Analysis of the Above Results
+    ay9 = ty9 + 55
+    f_an_hdr = _load_font(16, bold=True)
+    f_an_body = _load_font(15, bold=False)
+    d9.text((MARGIN, ay9), "Analysis of the Above Results:", fill=BLACK, font=f_an_hdr)
+    ay9 += 36
+
+    analysis_bullets: list[str] = []
+    if strengths_list:
+        analysis_bullets.append("Key Strengths (>3.00): " + ", ".join(strengths_list) + ".")
+    if meets_list:
+        analysis_bullets.append("Meets Expectations (>2.00 - 3.00): " + ", ".join(meets_list) + ".")
+    if dev_list:
+        analysis_bullets.append("Priority Development / Concern Areas (<=2.00): " + ", ".join(dev_list) + ".")
+    if not analysis_bullets:
+        analysis_bullets.append("No competency scores available for analysis.")
+
+    # Add notable Self vs All Except Self perception gap if >= 0.75
+    gaps = []
+    for c in comp_stats:
+        sv = c.get("self_avg")
+        av = c.get("all_except_self_avg")
+        if sv is not None and av is not None and abs(sv - av) >= 0.75:
+            direction = "higher than" if sv > av else "lower than"
+            gaps.append(f"{c['name']} (Self {sv:.2f} vs. Others {av:.2f}, rated {direction} others)")
+    if gaps:
+        analysis_bullets.append("Notable Self vs. Others Gaps: " + "; ".join(gaps) + ".")
+
+    for bullet in analysis_bullets:
+        lines = _wrap_text(d9, "• " + bullet, f_an_body, content_w)
+        for line in lines:
+            d9.text((MARGIN + 8, ay9), line, fill=BLACK, font=f_an_body)
+            ay9 += 24
+        ay9 += 8
+
     # Pages 10-11: Individual Development Plan (2 boxes on Page 10, 1 box on Page 11 -> 3 total)
     def _draw_idp_box(draw: ImageDraw.ImageDraw, x: int, y: int, w: int) -> int:
         lbl_w = 185
