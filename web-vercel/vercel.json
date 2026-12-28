@@ -5,7 +5,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 30,
-      "includeFiles": "{profiler_core.py,report_pdf.py,sample_data.csv,sample_data_sheet2.csv,public/index.html}"
+      "includeFiles": "{profiler_core.py,report_pdf.py,sample_data.csv,sample_data_sheet2.csv,public/index.html,assets/company_logo.png,assets/group_logo.png}"
     }
   }
 }
