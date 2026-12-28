@@ -439,6 +439,140 @@ def _draw_horizontal_grouped_bar_chart(
     draw.text((lx2 + 18, leg_y), t2, fill=BLACK, font=f_leg)
 
 
+def _draw_single_comp_review_block(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    w: int,
+    idx_num: int,
+    comp: dict,
+) -> int:
+    """Draw one competency's Detailed Review heading, 6-col table, and horizontal bar chart."""
+    f_sec = _load_font(19, bold=True)
+    f_tbl_title = _load_font(16, bold=False)
+    f_tbl_hdr = _load_font(14, bold=True)
+    f_tbl_val = _load_font(15, bold=False)
+    f_lbl = _load_font(13, bold=False)
+    f_val = _load_font(12, bold=False)
+
+    comp_name = comp["name"]
+    draw.text((x, y), f"{idx_num}.   {comp_name}", fill=BLACK, font=f_sec)
+
+    # 6-column table
+    ty = y + 40
+    col_w = w // 6
+    col_widths = [col_w] * 5 + [w - 5 * col_w]
+
+    # Row 0: merged light-grey header with competency name
+    r0_h = 30
+    draw.rectangle((x, ty, x + w, ty + r0_h), fill="#EDEDED", outline="#111827", width=1)
+    nw, nh = _text_size(draw, comp_name, f_tbl_title)
+    draw.text((x + (w - nw) // 2, ty + (r0_h - nh) // 2), comp_name, fill=BLACK, font=f_tbl_title)
+    ty += r0_h
+
+    # Row 1: 6 rater headers
+    hdrs = [
+        ["Self"],
+        ["Reporting", "Manager"],
+        ["Manager of", "Manager"],
+        ["Peers"],
+        ["Direct", "Reportees"],
+        ["All Except", "Self"],
+    ]
+    r1_h = 44
+    cx_col = x
+    for ci, lines in enumerate(hdrs):
+        cw = col_widths[ci]
+        draw.rectangle((cx_col, ty, cx_col + cw, ty + r1_h), fill="#FFFFFF", outline="#111827", width=1)
+        ly = ty + (r1_h - len(lines) * 18) // 2
+        for line in lines:
+            lw, _ = _text_size(draw, line, f_tbl_hdr)
+            draw.text((cx_col + (cw - lw) // 2, ly), line, fill=BLACK, font=f_tbl_hdr)
+            ly += 18
+        cx_col += cw
+    ty += r1_h
+
+    # Extract values in exact order
+    r_scores = comp.get("rater_scores") or {}
+    v_self = r_scores.get("Self")
+    v_rm = r_scores.get("Reporting Manager")
+    v_mom = r_scores.get("Manager of Manager")
+    v_peers = r_scores.get("Peers")
+    v_dr = r_scores.get("Direct Reportees")
+    if v_dr is None:
+        v_dr = r_scores.get("Direct Reportee")
+    v_aes = comp.get("all_except_self_avg")
+
+    vals = [v_self, v_rm, v_mom, v_peers, v_dr, v_aes]
+    r2_h = 34
+    cx_col = x
+    for ci, val in enumerate(vals):
+        cw = col_widths[ci]
+        draw.rectangle((cx_col, ty, cx_col + cw, ty + r2_h), fill="#FFFFFF", outline="#111827", width=1)
+        txt = f"{float(val):.2f}" if val is not None else "-"
+        tw, th = _text_size(draw, txt, f_tbl_val)
+        draw.text((cx_col + (cw - tw) // 2, ty + (r2_h - th) // 2), txt, fill=BLACK, font=f_tbl_val)
+        cx_col += cw
+    ty += r2_h
+
+    # Rounded-border horizontal bar chart below table
+    ch_x = x - 10
+    ch_y = ty + 22
+    ch_w = w + 20
+    ch_h = 245
+    draw.rounded_rectangle((ch_x, ch_y, ch_x + ch_w, ch_y + ch_h), radius=14, fill="#FFFFFF", outline="#9CA3AF", width=2)
+
+    series = [
+        ("Self", float(v_self or 0.0)),
+        ("Reporting Manager", float(v_rm or 0.0)),
+        ("Manager of Manager", float(v_mom or 0.0)),
+        ("Peers", float(v_peers or 0.0)),
+        ("Direct Reportees", float(v_dr or 0.0)),
+        ("All Except Self", float(v_aes or 0.0)),
+    ]
+
+    left_pad = 190
+    plot_x0 = ch_x + left_pad
+    plot_x1 = ch_x + ch_w - 48
+    plot_y0 = ch_y + 18
+    plot_y1 = ch_y + ch_h - 38
+    plot_w = max(1, plot_x1 - plot_x0)
+    plot_h = max(1, plot_y1 - plot_y0)
+
+    max_val = 5.0
+    draw.line([(plot_x0, plot_y0), (plot_x0, plot_y1)], fill="#6B7280", width=1)
+    draw.line([(plot_x0, plot_y1), (plot_x1, plot_y1)], fill="#6B7280", width=1)
+
+    for step in range(0, 11):
+        tick_val = step * 0.5
+        tx = int(plot_x0 + (tick_val / max_val) * plot_w)
+        draw.line([(tx, plot_y1), (tx, plot_y1 + 4)], fill="#6B7280", width=1)
+        t_str = f"{tick_val:.2f}"
+        tw, _ = _text_size(draw, t_str, f_lbl)
+        draw.text((tx - tw // 2, plot_y1 + 8), t_str, fill=BLACK, font=f_lbl)
+
+    row_step = plot_h / len(series)
+    bar_h = max(10, min(16, int(row_step * 0.48)))
+    for idx, (lbl, val) in enumerate(series):
+        cy_center = plot_y1 - (idx + 0.5) * row_step
+        tick_y = int(plot_y1 - (idx + 1) * row_step)
+        draw.line([(plot_x0 - 4, tick_y), (plot_x0, tick_y)], fill="#6B7280", width=1)
+
+        lw, lh = _text_size(draw, lbl, f_lbl)
+        draw.text((plot_x0 - lw - 10, int(cy_center - lh // 2)), lbl, fill=BLACK, font=f_lbl)
+
+        bw = max(0, int((min(val, max_val) / max_val) * plot_w))
+        by0 = int(cy_center - bar_h / 2)
+        by1 = int(cy_center + bar_h / 2)
+        if bw > 0:
+            draw.rectangle((plot_x0, by0, plot_x0 + bw, by1), fill=CHART_BLUE)
+        v_str = f"{val:.2f}"
+        _, vh = _text_size(draw, v_str, f_val)
+        draw.text((plot_x0 + bw + 6, int(cy_center - vh // 2)), v_str, fill=BLACK, font=f_val)
+
+    return ch_y + ch_h
+
+
 def build_360_report_pages(
     user_code: str,
     comp_stats: list[dict],
@@ -541,6 +675,22 @@ def build_360_report_pages(
         d5, MARGIN, 245, [488, 200, 200], p5_rows, row_height=42, font_size=16, border_width=1, header_rows=1
     )
     _draw_horizontal_grouped_bar_chart(d5, MARGIN - 10, max(tbl_end5 + 95, 640), content_w + 20, 490, comp_stats)
+
+    # Pages 6-8: Detailed Review (2 competencies per page across pages[5], pages[6], pages[7])
+    for pg_offset in range(3):
+        c_start = pg_offset * 2
+        chunk = comp_stats[c_start : c_start + 2]
+        if not chunk:
+            continue
+        dp = ImageDraw.Draw(pages[5 + pg_offset])
+        if pg_offset == 0:
+            _draw_centered_text(dp, cx, 180, "Detailed Review", f_h1_red, fill=BORDER_COLOR, underline=True)
+            cur_y = 240
+        else:
+            cur_y = 195
+        for sub_idx, comp in enumerate(chunk):
+            end_y = _draw_single_comp_review_block(dp, MARGIN, cur_y, content_w, c_start + sub_idx + 1, comp)
+            cur_y = end_y + 45
 
     # Pages 10-11: Individual Development Plan (2 boxes on Page 10, 1 box on Page 11 -> 3 total)
     def _draw_idp_box(draw: ImageDraw.ImageDraw, x: int, y: int, w: int) -> int:
