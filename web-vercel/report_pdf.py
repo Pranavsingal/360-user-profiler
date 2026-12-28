@@ -131,12 +131,13 @@ def _draw_centered_text(
     fill: str = BLACK,
     underline: bool = False,
 ) -> None:
-    tw, th = _text_size(draw, text, font)
+    tw, _ = _text_size(draw, text, font)
     tx = cx - tw // 2
     draw.text((tx, y), text, fill=fill, font=font)
     if underline:
-        uy = y + th + 4
-        draw.line([(tx, uy), (tx + tw, uy)], fill=fill, width=2)
+        bx0, _, bx1, by1 = draw.textbbox((tx, y), text, font=font)
+        uy = by1 + 5
+        draw.line([(bx0, uy), (bx1, uy)], fill=fill, width=2)
 
 
 def _draw_simple_table(
@@ -812,9 +813,9 @@ def build_360_report_pages(
     # Page 12: Notes
     d12 = ImageDraw.Draw(pages[11])
     f_notes = _load_font(22, bold=False)
-    nw, nh = _text_size(d12, "Notes:", f_notes)
     d12.text((MARGIN, 185), "Notes:", fill=BORDER_COLOR, font=f_notes)
-    d12.line([(MARGIN, 185 + nh + 4), (MARGIN + nw, 185 + nh + 4)], fill=BORDER_COLOR, width=2)
+    bx0, _, bx1, by1 = d12.textbbox((MARGIN, 185), "Notes:", font=f_notes)
+    d12.line([(bx0, by1 + 5), (bx1, by1 + 5)], fill=BORDER_COLOR, width=2)
 
     # Page 13: Self-Learning Repository
     d13 = ImageDraw.Draw(pages[12])
