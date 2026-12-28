@@ -152,7 +152,7 @@ def _draw_table(
 def _extract_response_rates(
     rater_names: list[str], sheet2_info: list[tuple[str, str]] | None
 ) -> list[tuple[str, str]]:
-    """Match Response Rate counts from Sheet 2 if available, otherwise sensible defaults."""
+    """Match Response Rate counts/values from Sheet 2 if available."""
     s2_map: dict[str, str] = {}
     if sheet2_info:
         for k, v in sheet2_info:
@@ -163,8 +163,8 @@ def _extract_response_rates(
         ("Self", ["self"]),
         ("Reporting Manager", ["reporting manager", "no of reporting manager", "no. of reporting manager"]),
         ("Manager of Manager", ["manager of manager", "no of manager of manager", "no. of manager of manager"]),
-        ("Peers", ["peers", "no of peers", "no. of peers", "peers avg"]),
-        ("Direct Reportees", ["direct reportees", "direct reportee", "no of direct reportees", "direct reportee avg"]),
+        ("Peers", ["peers", "no of peers", "no. of peers", "peers avg", "peer"]),
+        ("Direct Reportees", ["direct reportees", "direct reportee", "no of direct reportees", "no. of direct reportee", "direct reportee avg", "direct reportees avg"]),
     ]
     out: list[tuple[str, str]] = []
     for display, keys in target_labels:
@@ -179,7 +179,12 @@ def _extract_response_rates(
                     val = s2_v
                     break
         if val is None:
-            val = "1" if display in ("Self", "Reporting Manager", "Manager of Manager") else "-"
+            for s2_k, s2_v in s2_map.items():
+                if any(k in s2_k for k in keys):
+                    val = s2_v
+                    break
+        if val is None:
+            val = "1" if display == "Self" else "-"
         out.append((display, val))
     return out
 
