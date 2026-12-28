@@ -33,14 +33,11 @@ RATER_ORDER = [
     "Self",
     "Reporting Manager",
     "Manager of Manager",
-    "Department Head",
     "Peers",
-    "External",
-    "Sub Ordinates",
+    "Direct Reportee",
 ]
 
 # Standard expected benchmarks:
-#   "statements": Average Score Except (per statement in order)
 #   "competency": All Except Self (overall competency benchmark)
 STANDARD_BENCHMARKS: dict[str, dict] = {
     "result orientation": {"statements": [3.2, 3.0, 3.0], "competency": 3.1},
@@ -76,22 +73,11 @@ def col_ref_to_index(cell_ref: str) -> int:
     return idx - 1
 
 
-def _parse_xlsx_zip(zf: zipfile.ZipFile) -> tuple[list[str], list[list[str]]]:
-    """Read the first worksheet of an open ZipFile .xlsx archive."""
-    shared_strings: list[str] = []
-    if "xl/sharedStrings.xml" in zf.namelist():
-        ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
-        for si in ss_root.findall("s:si", NS):
-            text = "".join(t.text or "" for t in si.findall(".//s:t", NS))
-            shared_strings.append(text)
-
-    ws_files = sorted(
-        n for n in zf.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", n)
-    )
-    if not ws_files:
-        raise ValueError("No worksheets found in the Excel file.")
-
-    ws_root = ET.fromstring(zf.read(ws_files[0]))
+def _parse_worksheet_xml(
+    ws_xml_bytes: bytes, shared_strings: list[str]
+) -> tuple[list[str], list[list[str]]]:
+    """Parse a single worksheet XML into (headers, data_rows)."""
+    ws_root = ET.fromstring(ws_xml_bytes)
     raw_rows: list[list[str]] = []
 
     for row_el in ws_root.findall(".//s:row", NS):
@@ -122,7 +108,7 @@ def _parse_xlsx_zip(zf: zipfile.ZipFile) -> tuple[list[str], list[list[str]]]:
             )
 
     if not raw_rows:
-        raise ValueError("The worksheet is empty.")
+        return [], []
 
     max_cols = max(len(r) for r in raw_rows)
     normalized = [r + [""] * (max_cols - len(r)) for r in raw_rows]
@@ -142,14 +128,40 @@ def _parse_xlsx_zip(zf: zipfile.ZipFile) -> tuple[list[str], list[list[str]]]:
     return headers, data_rows
 
 
-def _parse_xlsx_from_path(path: str) -> tuple[list[str], list[list[str]]]:
-    """Read the first worksheet of an .xlsx file without requiring openpyxl."""
-    with zipfile.ZipFile(path, "r") as zf:
-        return _parse_xlsx_zip(zf)
+def _parse_xlsx_zip_all_sheets(
+    zf: zipfile.ZipFile,
+) -> tuple[list[str], list[list[str]], list[str], list[list[str]]]:
+    """Read Sheet 1 (main data) and optional Sheet 2 (rater counts/summary) from an .xlsx ZipFile."""
+    shared_strings: list[str] = []
+    if "xl/sharedStrings.xml" in zf.namelist():
+        ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+        for si in ss_root.findall("s:si", NS):
+            text = "".join(t.text or "" for t in si.findall(".//s:t", NS))
+            shared_strings.append(text)
+
+    ws_files = sorted(
+        (n for n in zf.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", n)),
+        key=lambda n: int(re.search(r"sheet(\d+)\.xml$", n).group(1)),
+    )
+    if not ws_files:
+        raise ValueError("No worksheets found in the Excel file.")
+
+    headers, data_rows = _parse_worksheet_xml(zf.read(ws_files[0]), shared_strings)
+    if not headers:
+        raise ValueError("The first worksheet is empty.")
+
+    s2_headers: list[str] = []
+    s2_rows: list[list[str]] = []
+    if len(ws_files) >= 2:
+        s2_headers, s2_rows = _parse_worksheet_xml(zf.read(ws_files[1]), shared_strings)
+
+    return headers, data_rows, s2_headers, s2_rows
 
 
-def parse_tabular_bytes(filename: str, data: bytes) -> tuple[list[str], list[list[str]]]:
-    """Parse .xlsx, .xlsm, or .csv bytes into (headers, data_rows)."""
+def parse_tabular_bytes_with_meta(
+    filename: str, data: bytes
+) -> tuple[list[str], list[list[str]], list[str], list[list[str]]]:
+    """Parse .xlsx, .xlsm, or .csv bytes into (headers, rows, sheet2_headers, sheet2_rows)."""
     ext = os.path.splitext(filename)[1].lower()
     if ext == ".csv":
         text = data.decode("utf-8-sig")
@@ -162,36 +174,48 @@ def parse_tabular_bytes(filename: str, data: bytes) -> tuple[list[str], list[lis
             raise ValueError("The CSV file is empty.")
         max_cols = max(len(r) for r in rows)
         rows = [r + [""] * (max_cols - len(r)) for r in rows]
-        return rows[0], rows[1:]
+        return rows[0], rows[1:], [], []
 
     if ext in (".xlsx", ".xlsm"):
         with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
-            return _parse_xlsx_zip(zf)
+            return _parse_xlsx_zip_all_sheets(zf)
 
     raise ValueError(f"Unsupported file format: {ext}. Please select .xlsx or .csv.")
 
 
-def load_tabular_file(file_path: str) -> tuple[list[str], list[list[str]]]:
+def parse_tabular_bytes(filename: str, data: bytes) -> tuple[list[str], list[list[str]]]:
+    """Parse .xlsx, .xlsm, or .csv bytes into (headers, data_rows)."""
+    headers, rows, _, _ = parse_tabular_bytes_with_meta(filename, data)
+    return headers, rows
+
+
+def load_tabular_file_with_meta(
+    file_path: str,
+) -> tuple[list[str], list[list[str]], list[str], list[list[str]]]:
     """Load .xlsx or .csv file from disk, copying to temp if locked by Excel."""
     ext = os.path.splitext(file_path)[1].lower()
-    if ext == ".csv":
-        with open(file_path, "rb") as f:
-            return parse_tabular_bytes(file_path, f.read())
-
-    if ext in (".xlsx", ".xlsm"):
+    if ext in (".csv", ".xlsx", ".xlsm"):
         try:
-            return _parse_xlsx_from_path(file_path)
+            with open(file_path, "rb") as f:
+                return parse_tabular_bytes_with_meta(file_path, f.read())
         except PermissionError:
             fd, tmp_path = tempfile.mkstemp(suffix=ext)
             os.close(fd)
             try:
                 shutil.copy2(file_path, tmp_path)
-                return _parse_xlsx_from_path(tmp_path)
+                with open(tmp_path, "rb") as f:
+                    return parse_tabular_bytes_with_meta(file_path, f.read())
             finally:
                 if os.path.exists(tmp_path):
                     os.remove(tmp_path)
 
     raise ValueError(f"Unsupported file format: {ext}. Please select .xlsx or .csv.")
+
+
+def load_tabular_file(file_path: str) -> tuple[list[str], list[list[str]]]:
+    """Load .xlsx or .csv file from disk into (headers, data_rows)."""
+    headers, rows, _, _ = load_tabular_file_with_meta(file_path)
+    return headers, rows
 
 
 def natural_sort_key(code: str) -> tuple:
@@ -218,12 +242,42 @@ def group_rows_by_code(rows: list[list[str]]) -> tuple[dict[str, list[list[str]]
     return grouped, sorted_codes
 
 
+def index_sheet2_by_code(
+    s2_headers: list[str], s2_rows: list[list[str]]
+) -> dict[str, list[tuple[str, str]]]:
+    """Map user code (lowercased) to ordered [(header, value), ...] pairs from Sheet 2."""
+    if not s2_headers or not s2_rows:
+        return {}
+    code_col = 0
+    for idx, h in enumerate(s2_headers):
+        if h.strip().lower() in ("code", "user code", "emp code", "employee code"):
+            code_col = idx
+            break
+
+    result: dict[str, list[tuple[str, str]]] = {}
+    for r in s2_rows:
+        if code_col >= len(r):
+            continue
+        code = r[code_col].strip().lower()
+        if not code:
+            continue
+        pairs: list[tuple[str, str]] = []
+        for idx, h in enumerate(s2_headers):
+            if idx == code_col:
+                continue
+            val = r[idx].strip() if idx < len(r) else ""
+            if val != "":
+                pairs.append((h.strip(), val))
+        result[code] = pairs
+    return result
+
+
 def get_rater_columns(headers: list[str]) -> list[tuple[str, int | None]]:
-    """Return ordered (display_name, col_idx) pairs for the 7 rater categories plus any extras."""
+    """Return ordered (display_name, col_idx) pairs for rater categories starting at Column D."""
     header_map: dict[str, int] = {}
     for idx in range(3, len(headers)):
         norm = " ".join(headers[idx].strip().lower().split())
-        if norm not in header_map:
+        if norm and norm not in header_map:
             header_map[norm] = idx
 
     raters: list[tuple[str, int | None]] = []
@@ -233,19 +287,30 @@ def get_rater_columns(headers: list[str]) -> list[tuple[str, int | None]]:
         col_idx = header_map.get(norm)
         if col_idx is not None:
             used_indices.add(col_idx)
-        raters.append((name, col_idx))
+            raters.append((name, col_idx))
 
     for idx in range(3, len(headers)):
-        if idx not in used_indices:
+        if idx not in used_indices and headers[idx].strip():
             raters.append((headers[idx].strip(), idx))
     return raters
+
+
+def _detect_layout(headers: list[str]) -> tuple[int, int | None, int, int | None]:
+    """Return (code_col, name_col, comp_col, stmt_col) based on headers."""
+    h1 = headers[1].strip().lower() if len(headers) > 1 else ""
+    h2 = headers[2].strip().lower() if len(headers) > 2 else ""
+    if "statement" in h2:
+        return 0, None, 1, 2
+    if "competency" in h2 or "name" in h1:
+        return 0, 1, 2, None
+    return 0, 1, 2, None
 
 
 def compute_competency_stats(
     comp_rows: list[list[str]], rater_cols: list[tuple[str, int | None]]
 ) -> tuple[list[float | None], float | None, float | None]:
-    """Return (per_statement_avgs, total_avg_of_stmt_avgs, self_avg)."""
-    stmt_avgs: list[float | None] = []
+    """Return (per_row_avgs, total_avg_of_row_avgs, self_avg)."""
+    row_avgs: list[float | None] = []
     self_scores: list[float] = []
 
     self_col_idx: int | None = None
@@ -262,7 +327,7 @@ def compute_competency_stats(
                     vals.append(float(cr[c_idx]))
                 except ValueError:
                     pass
-        stmt_avgs.append(sum(vals) / len(vals) if vals else None)
+        row_avgs.append(sum(vals) / len(vals) if vals else None)
 
         if self_col_idx is not None and self_col_idx < len(cr) and cr[self_col_idx]:
             try:
@@ -270,10 +335,10 @@ def compute_competency_stats(
             except ValueError:
                 pass
 
-    valid_stmt_avgs = [a for a in stmt_avgs if a is not None]
-    total_avg = sum(valid_stmt_avgs) / len(valid_stmt_avgs) if valid_stmt_avgs else None
+    valid_avgs = [a for a in row_avgs if a is not None]
+    total_avg = sum(valid_avgs) / len(valid_avgs) if valid_avgs else None
     self_avg = sum(self_scores) / len(self_scores) if self_scores else None
-    return stmt_avgs, total_avg, self_avg
+    return row_avgs, total_avg, self_avg
 
 
 def build_report_payload(
@@ -281,11 +346,12 @@ def build_report_payload(
 ) -> tuple[list[dict], list[tuple[str, float | None]]]:
     """Build (comp_stats, rater_avgs) for a single user's rows."""
     rater_cols = get_rater_columns(headers)
+    _code_col, _name_col, comp_col, stmt_col = _detect_layout(headers)
 
     by_comp: dict[str, list[list[str]]] = {}
     display_names: dict[str, str] = {}
     for r in rows:
-        comp_raw = r[1].strip() if len(r) > 1 else "Uncategorized"
+        comp_raw = r[comp_col].strip() if len(r) > comp_col else "Uncategorized"
         comp_key = comp_raw.lower()
         by_comp.setdefault(comp_key, []).append(r)
         display_names.setdefault(comp_key, comp_raw)
@@ -313,40 +379,60 @@ def build_report_payload(
         std_stmts: list[float] = std_info.get("statements", [])
         std_comp: float | None = std_info.get("competency")
 
-        stmt_avgs, total_avg, self_avg = compute_competency_stats(
+        row_avgs, total_avg, self_avg = compute_competency_stats(
             comp_rows, rater_cols
         )
 
-        statements_data = []
-        for s_idx, cr in enumerate(comp_rows):
-            s_val: float | None = None
-            if self_col_idx is not None and self_col_idx < len(cr) and cr[self_col_idx]:
-                try:
-                    s_val = float(cr[self_col_idx])
-                except ValueError:
-                    pass
+        # Capture per-rater scores on the competency row (used when there are no statements)
+        rater_scores: dict[str, float | None] = {}
+        lowest_name = ""
+        lowest_score: float | None = None
+        for r_name, c_idx in rater_cols:
+            vals_for_rater = []
+            if c_idx is not None:
+                for cr in comp_rows:
+                    if c_idx < len(cr) and cr[c_idx]:
+                        try:
+                            vals_for_rater.append(float(cr[c_idx]))
+                        except ValueError:
+                            pass
+            r_val = sum(vals_for_rater) / len(vals_for_rater) if vals_for_rater else None
+            rater_scores[r_name] = r_val
+            if r_val is not None and (lowest_score is None or r_val < lowest_score):
+                lowest_score = r_val
+                lowest_name = f"{r_name} ({r_val:.0f})" if r_val.is_integer() else f"{r_name} ({r_val:.2f})"
 
-            lowest_name = ""
-            lowest_score: float | None = None
-            for r_name, c_idx in rater_cols:
-                if c_idx is not None and c_idx < len(cr) and cr[c_idx]:
+        statements_data = []
+        if stmt_col is not None:
+            for s_idx, cr in enumerate(comp_rows):
+                s_val: float | None = None
+                if self_col_idx is not None and self_col_idx < len(cr) and cr[self_col_idx]:
                     try:
-                        val = float(cr[c_idx])
-                        if lowest_score is None or val < lowest_score:
-                            lowest_score = val
-                            lowest_name = f"{r_name} ({val:.0f})"
+                        s_val = float(cr[self_col_idx])
                     except ValueError:
                         pass
 
-            statements_data.append(
-                {
-                    "text": cr[2] if len(cr) > 2 else "",
-                    "self": s_val,
-                    "avg": stmt_avgs[s_idx],
-                    "std": std_stmts[s_idx] if s_idx < len(std_stmts) else None,
-                    "lowest_rater": lowest_name,
-                }
-            )
+                st_lowest_name = ""
+                st_lowest_score: float | None = None
+                for r_name, c_idx in rater_cols:
+                    if c_idx is not None and c_idx < len(cr) and cr[c_idx]:
+                        try:
+                            val = float(cr[c_idx])
+                            if st_lowest_score is None or val < st_lowest_score:
+                                st_lowest_score = val
+                                st_lowest_name = f"{r_name} ({val:.0f})"
+                        except ValueError:
+                            pass
+
+                statements_data.append(
+                    {
+                        "text": cr[stmt_col] if len(cr) > stmt_col else "",
+                        "self": s_val,
+                        "avg": row_avgs[s_idx],
+                        "std": std_stmts[s_idx] if s_idx < len(std_stmts) else None,
+                        "lowest_rater": st_lowest_name,
+                    }
+                )
 
         comp_stats.append(
             {
@@ -355,6 +441,8 @@ def build_report_payload(
                 "total_avg": total_avg,
                 "self_avg": self_avg,
                 "std_comp": std_comp,
+                "lowest_rater": lowest_name,
+                "rater_scores": rater_scores,
                 "statements": statements_data,
             }
         )

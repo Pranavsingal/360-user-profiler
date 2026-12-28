@@ -451,6 +451,10 @@
       </section>
 
       <section id="raterStrip" class="rater-strip" style="display:none;"></section>
+      <section id="sheet2Strip" class="panel" style="display:none;padding:12px 16px;">
+        <div style="font-size:0.78rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px;">Rater Counts &amp; Sheet 2 Summary</div>
+        <div id="sheet2Grid" class="rater-strip"></div>
+      </section>
 
       <section id="contentArea" class="panel empty-state">
         <h3>Welcome to 360° User Profiler</h3>
@@ -479,6 +483,8 @@
     const selectedUserTitle = document.getElementById("selectedUserTitle");
     const selectedUserSub = document.getElementById("selectedUserSub");
     const raterStrip = document.getElementById("raterStrip");
+    const sheet2Strip = document.getElementById("sheet2Strip");
+    const sheet2Grid = document.getElementById("sheet2Grid");
     const contentArea = document.getElementById("contentArea");
     const previewPdfBtn = document.getElementById("previewPdfBtn");
     const downloadPdfBtn = document.getElementById("downloadPdfBtn");
@@ -579,7 +585,9 @@
     function renderUserList() {
       const users = state.dataset?.users || [];
       const q = state.filterText.trim().toLowerCase();
-      const filtered = q ? users.filter(u => u.code.toLowerCase().includes(q)) : users;
+      const filtered = q ? users.filter(u =>
+        u.code.toLowerCase().includes(q) || (u.name && u.name.toLowerCase().includes(q))
+      ) : users;
 
       userCount.textContent = `${filtered.length} of ${users.length} user(s) • ${state.dataset.filename}`;
       userList.innerHTML = "";
@@ -588,7 +596,8 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = `user-item${u.code === state.selectedCode ? " active" : ""}`;
-        btn.innerHTML = `<span>Code: ${escapeHtml(u.code)}</span><span class="user-badge">${u.row_count}</span>`;
+        const label = u.name ? `${u.code} — ${u.name}` : `Code: ${u.code}`;
+        btn.innerHTML = `<span>${escapeHtml(label)}</span><span class="user-badge">${u.comp_stats.length}</span>`;
         btn.addEventListener("click", () => {
           state.selectedCode = u.code;
           renderUserList();
@@ -605,14 +614,15 @@
       if (!user) {
         toolbar.style.display = "none";
         raterStrip.style.display = "none";
+        sheet2Strip.style.display = "none";
         contentArea.className = "panel empty-state";
         contentArea.innerHTML = `<h3>No user selected</h3><p>Select a user code from the sidebar.</p>`;
         return;
       }
 
       toolbar.style.display = "flex";
-      selectedUserTitle.textContent = `User Code: ${user.code}`;
-      selectedUserSub.textContent = `${user.row_count} statement entries across ${user.comp_stats.length} competencies`;
+      selectedUserTitle.textContent = user.name ? `${user.name} (Code: ${user.code})` : `User Code: ${user.code}`;
+      selectedUserSub.textContent = `${user.comp_stats.length} competencies • ${user.row_count} row(s)`;
 
       raterStrip.style.display = "grid";
       raterStrip.innerHTML = user.rater_avgs
@@ -624,47 +634,113 @@
         `)
         .join("");
 
+      if (user.sheet2_info && user.sheet2_info.length) {
+        sheet2Strip.style.display = "block";
+        sheet2Grid.innerHTML = user.sheet2_info
+          .map(([k, v]) => `
+            <div class="rater-card" style="background:#f8fafc;">
+              <div class="label" title="${escapeHtml(k)}">${escapeHtml(k)}</div>
+              <div class="val" style="font-size:1rem;">${escapeHtml(v)}</div>
+            </div>
+          `)
+          .join("");
+      } else {
+        sheet2Strip.style.display = "none";
+      }
+
       if (state.activeView === "cards") {
         contentArea.className = "cards-grid";
-        contentArea.innerHTML = user.comp_stats.map(comp => `
-          <article class="panel comp-card">
-            <div class="comp-header" style="background:${escapeHtml(comp.color)};">
-              <h3>${escapeHtml(comp.name)}</h3>
-              <div class="comp-metrics">
-                <span class="pill">Self: ${fmtNum(comp.self_avg)}</span>
-                <span class="pill">Avg: ${fmtNum(comp.total_avg)}</span>
-                <span class="pill">Std: ${fmtNum(comp.std_comp)}</span>
-                ${diffBadge(comp.total_avg, comp.std_comp)}
+        if (!state.dataset.has_statements) {
+          const raterNames = user.rater_avgs.map(([name]) => name);
+          const validTotals = user.comp_stats.map(c => c.total_avg).filter(v => v !== null && v !== undefined);
+          const overallAvg = validTotals.length ? validTotals.reduce((a, b) => a + b, 0) / validTotals.length : null;
+          const validSelfs = user.comp_stats.map(c => c.self_avg).filter(v => v !== null && v !== undefined);
+          const overallSelf = validSelfs.length ? validSelfs.reduce((a, b) => a + b, 0) / validSelfs.length : null;
+
+          contentArea.innerHTML = `
+            <article class="panel comp-card">
+              <div class="comp-header" style="background:#e2e8f0;">
+                <h3>Combined Competencies Overview</h3>
+                <div class="comp-metrics">
+                  <span class="pill">Overall Self: ${fmtNum(overallSelf)}</span>
+                  <span class="pill">Overall Avg: ${fmtNum(overallAvg)}</span>
+                </div>
               </div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th style="width:46%;">Statement</th>
-                    <th class="num">Self</th>
-                    <th class="num">Avg</th>
-                    <th class="num">Std</th>
-                    <th class="num">vs Std</th>
-                    <th>Lowest Rater</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${comp.statements.map(st => `
+              <div class="table-wrap">
+                <table>
+                  <thead>
                     <tr>
-                      <td>${escapeHtml(st.text)}</td>
-                      <td class="num">${fmtNum(st.self)}</td>
-                      <td class="num"><strong>${fmtNum(st.avg)}</strong></td>
-                      <td class="num">${fmtNum(st.std)}</td>
-                      <td class="num">${diffBadge(st.avg, st.std)}</td>
-                      <td>${escapeHtml(st.lowest_rater || "-")}</td>
+                      <th>Competency</th>
+                      ${raterNames.map(rn => `<th class="num">${escapeHtml(rn)}</th>`).join("")}
+                      <th class="num">Avg</th>
+                      <th class="num">Std</th>
+                      <th class="num">vs Std</th>
+                      <th>Lowest Rater</th>
                     </tr>
-                  `).join("")}
-                </tbody>
-              </table>
-            </div>
-          </article>
-        `).join("");
+                  </thead>
+                  <tbody>
+                    ${user.comp_stats.map(comp => `
+                      <tr>
+                        <td>
+                          <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${escapeHtml(comp.color)};border:1px solid rgba(15,23,42,0.15);margin-right:6px;"></span>
+                          <strong>${escapeHtml(comp.name)}</strong>
+                        </td>
+                        ${raterNames.map(rn => {
+                          const v = comp.rater_scores ? comp.rater_scores[rn] : null;
+                          return `<td class="num">${v === null || v === undefined ? "-" : Number(v).toFixed(1)}</td>`;
+                        }).join("")}
+                        <td class="num"><strong>${fmtNum(comp.total_avg)}</strong></td>
+                        <td class="num">${fmtNum(comp.std_comp)}</td>
+                        <td class="num">${diffBadge(comp.total_avg, comp.std_comp)}</td>
+                        <td>${escapeHtml(comp.lowest_rater || "-")}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          `;
+        } else {
+          contentArea.innerHTML = user.comp_stats.map(comp => `
+            <article class="panel comp-card">
+              <div class="comp-header" style="background:${escapeHtml(comp.color)};">
+                <h3>${escapeHtml(comp.name)}</h3>
+                <div class="comp-metrics">
+                  <span class="pill">Self: ${fmtNum(comp.self_avg)}</span>
+                  <span class="pill">Avg: ${fmtNum(comp.total_avg)}</span>
+                  <span class="pill">Std: ${fmtNum(comp.std_comp)}</span>
+                  ${diffBadge(comp.total_avg, comp.std_comp)}
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width:46%;">Statement</th>
+                      <th class="num">Self</th>
+                      <th class="num">Avg</th>
+                      <th class="num">Std</th>
+                      <th class="num">vs Std</th>
+                      <th>Lowest Rater</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${comp.statements.map(st => `
+                      <tr>
+                        <td>${escapeHtml(st.text)}</td>
+                        <td class="num">${fmtNum(st.self)}</td>
+                        <td class="num"><strong>${fmtNum(st.avg)}</strong></td>
+                        <td class="num">${fmtNum(st.std)}</td>
+                        <td class="num">${diffBadge(st.avg, st.std)}</td>
+                        <td>${escapeHtml(st.lowest_rater || "-")}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          `).join("");
+        }
       } else {
         const headers = state.dataset.headers || [];
         contentArea.className = "panel table-wrap";

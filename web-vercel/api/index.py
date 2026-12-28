@@ -13,10 +13,12 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from profiler_core import (  # noqa: E402
+    _detect_layout,
     build_report_payload,
     group_rows_by_code,
-    load_tabular_file,
-    parse_tabular_bytes,
+    index_sheet2_by_code,
+    load_tabular_file_with_meta,
+    parse_tabular_bytes_with_meta,
 )
 from report_pdf import render_360_report_pdf_bytes  # noqa: E402
 
@@ -28,24 +30,42 @@ SAMPLE_FILE = (
 INDEX_HTML = os.path.join(ROOT_DIR, "public", "index.html")
 
 
-def _build_response_payload(filename: str, headers: list[str], rows: list[list[str]]) -> dict:
+def _build_response_payload(
+    filename: str,
+    headers: list[str],
+    rows: list[list[str]],
+    s2_headers: list[str] | None = None,
+    s2_rows: list[list[str]] | None = None,
+) -> dict:
     grouped, sorted_codes = group_rows_by_code(rows)
+    s2_index = index_sheet2_by_code(s2_headers or [], s2_rows or [])
+    _code_col, name_col, _comp_col, stmt_col = _detect_layout(headers)
+
     users = []
     for code in sorted_codes:
         user_rows = grouped[code]
+        user_name = ""
+        if name_col is not None and user_rows and len(user_rows[0]) > name_col:
+            user_name = user_rows[0][name_col].strip()
+
         comp_stats, rater_avgs = build_report_payload(headers, user_rows)
+        sheet2_pairs = s2_index.get(code.strip().lower(), [])
         users.append(
             {
                 "code": code,
+                "name": user_name,
                 "row_count": len(user_rows),
                 "comp_stats": comp_stats,
                 "rater_avgs": [[name, val] for name, val in rater_avgs],
+                "sheet2_info": [[k, v] for k, v in sheet2_pairs],
                 "rows": user_rows,
             }
         )
     return {
         "filename": filename,
         "headers": headers,
+        "has_statements": stmt_col is not None,
+        "has_sheet2": bool(s2_headers),
         "total_rows": len(rows),
         "users": users,
     }
@@ -78,9 +98,10 @@ class handler(BaseHTTPRequestHandler):
                     if not os.path.exists(SAMPLE_FILE):
                         self._send_json(404, {"error": "Sample dataset not found on server."})
                         return
-                    headers, rows = load_tabular_file(SAMPLE_FILE)
+                    headers, rows, s2_h, s2_r = load_tabular_file_with_meta(SAMPLE_FILE)
+                    sample_name = os.path.basename(SAMPLE_FILE)
                     self._send_json(
-                        200, _build_response_payload("Raw Data sample.xlsx", headers, rows)
+                        200, _build_response_payload(sample_name, headers, rows, s2_h, s2_r)
                     )
                     return
 
@@ -117,8 +138,12 @@ class handler(BaseHTTPRequestHandler):
                 if not content_b64:
                     self._send_json(400, {"error": "Missing file content."})
                     return
-                headers, rows = parse_tabular_bytes(filename, base64.b64decode(content_b64))
-                self._send_json(200, _build_response_payload(filename, headers, rows))
+                headers, rows, s2_h, s2_r = parse_tabular_bytes_with_meta(
+                    filename, base64.b64decode(content_b64)
+                )
+                self._send_json(
+                    200, _build_response_payload(filename, headers, rows, s2_h, s2_r)
+                )
                 return
 
             if path == "/api/report":
@@ -131,14 +156,14 @@ class handler(BaseHTTPRequestHandler):
                     if not os.path.exists(SAMPLE_FILE):
                         self._send_json(404, {"error": "Sample dataset not found on server."})
                         return
-                    headers, rows = load_tabular_file(SAMPLE_FILE)
+                    headers, rows, _s2_h, _s2_r = load_tabular_file_with_meta(SAMPLE_FILE)
                 else:
                     filename = (data.get("filename") or "upload.xlsx").strip()
                     content_b64 = data.get("content_base64") or ""
                     if not content_b64:
                         self._send_json(400, {"error": "Missing file content."})
                         return
-                    headers, rows = parse_tabular_bytes(
+                    headers, rows, _s2_h, _s2_r = parse_tabular_bytes_with_meta(
                         filename, base64.b64decode(content_b64)
                     )
 

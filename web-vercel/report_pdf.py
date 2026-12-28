@@ -822,55 +822,98 @@ def build_360_report_pages(
     _draw_gap_chart(d2, MARGIN, 126, half_w2, 326, comp_stats)
     _draw_dumbbell_chart(d2, MARGIN + half_w2 + 20, 126, half_w2, 326, comp_stats)
 
-    # Statement Details Table
+    has_statements = any(c.get("statements") for c in comp_stats)
+
+    # Page 2 Details Table
     st_y = 472
-    d2.text((MARGIN, st_y), "Statement-Level Scores vs. Standard Benchmark", fill="#0f172a", font=f_h2)
-    cy = st_y + 38
+    if has_statements:
+        d2.text((MARGIN, st_y), "Statement-Level Scores vs. Standard Benchmark", fill="#0f172a", font=f_h2)
+        cy = st_y + 38
 
-    for item in comp_stats:
-        if cy > PAGE_H - 180:
-            break
-        hdr_bg = item["color"]
-        d2.rectangle((MARGIN, cy, PAGE_W - MARGIN, cy + 32), fill=hdr_bg)
-        d2.text((MARGIN + 12, cy + 6), item["name"], fill="#0f172a", font=f_tbl_b)
-        d2.text((MARGIN + 640, cy + 6), "Self", fill="#334155", font=f_tbl_b)
-        d2.text((MARGIN + 730, cy + 6), "Stmt Avg", fill="#334155", font=f_tbl_b)
-        d2.text((MARGIN + 850, cy + 6), "Standard", fill="#334155", font=f_tbl_b)
-        d2.text((MARGIN + 970, cy + 6), "Diff", fill="#334155", font=f_tbl_b)
-        cy += 34
+        for item in comp_stats:
+            if cy > PAGE_H - 180:
+                break
+            hdr_bg = item["color"]
+            d2.rectangle((MARGIN, cy, PAGE_W - MARGIN, cy + 32), fill=hdr_bg)
+            d2.text((MARGIN + 12, cy + 6), item["name"], fill="#0f172a", font=f_tbl_b)
+            d2.text((MARGIN + 640, cy + 6), "Self", fill="#334155", font=f_tbl_b)
+            d2.text((MARGIN + 730, cy + 6), "Stmt Avg", fill="#334155", font=f_tbl_b)
+            d2.text((MARGIN + 850, cy + 6), "Standard", fill="#334155", font=f_tbl_b)
+            d2.text((MARGIN + 970, cy + 6), "Diff", fill="#334155", font=f_tbl_b)
+            cy += 34
 
-        for st in item["statements"]:
-            lines = _wrap_text(d2, st["text"], f_tbl, 595)[:2]
-            row_h = max(30, 10 + len(lines) * 20)
-            d2.rectangle(
-                (MARGIN, cy, PAGE_W - MARGIN, cy + row_h),
-                fill="#ffffff",
-                outline="#e2e8f0",
-            )
-            for l_i, line in enumerate(lines):
-                d2.text((MARGIN + 12, cy + 5 + l_i * 20), line, fill="#1e293b", font=f_tbl)
+            for st in item["statements"]:
+                lines = _wrap_text(d2, st["text"], f_tbl, 595)[:2]
+                row_h = max(30, 10 + len(lines) * 20)
+                d2.rectangle(
+                    (MARGIN, cy, PAGE_W - MARGIN, cy + row_h),
+                    fill="#ffffff",
+                    outline="#e2e8f0",
+                )
+                for l_i, line in enumerate(lines):
+                    d2.text((MARGIN + 12, cy + 5 + l_i * 20), line, fill="#1e293b", font=f_tbl)
 
-            self_t = f"{st['self']:.1f}" if st["self"] is not None else "-"
-            avg_t = f"{st['avg']:.2f}" if st["avg"] is not None else "-"
-            std_t = f"{st['std']:.1f}" if st["std"] is not None else "-"
-            diff_v = (
-                (st["avg"] - st["std"])
-                if (st["avg"] is not None and st["std"] is not None)
-                else None
-            )
-            diff_t = f"{diff_v:+.2f}" if diff_v is not None else "-"
-            d_col = (
-                "#15803d"
-                if (diff_v is not None and diff_v >= 0)
-                else ("#b91c1c" if diff_v is not None else "#64748b")
-            )
+                self_t = f"{st['self']:.1f}" if st["self"] is not None else "-"
+                avg_t = f"{st['avg']:.2f}" if st["avg"] is not None else "-"
+                std_t = f"{st['std']:.1f}" if st["std"] is not None else "-"
+                diff_v = (
+                    (st["avg"] - st["std"])
+                    if (st["avg"] is not None and st["std"] is not None)
+                    else None
+                )
+                diff_t = f"{diff_v:+.2f}" if diff_v is not None else "-"
+                d_col = (
+                    "#15803d"
+                    if (diff_v is not None and diff_v >= 0)
+                    else ("#b91c1c" if diff_v is not None else "#64748b")
+                )
 
-            d2.text((MARGIN + 645, cy + 7), self_t, fill="#1e293b", font=f_tbl)
-            d2.text((MARGIN + 740, cy + 7), avg_t, fill="#0369a1", font=f_tbl_b)
-            d2.text((MARGIN + 865, cy + 7), std_t, fill="#475569", font=f_tbl)
-            d2.text((MARGIN + 970, cy + 7), diff_t, fill=d_col, font=f_tbl_b)
-            cy += row_h
-        cy += 8
+                d2.text((MARGIN + 645, cy + 7), self_t, fill="#1e293b", font=f_tbl)
+                d2.text((MARGIN + 740, cy + 7), avg_t, fill="#0369a1", font=f_tbl_b)
+                d2.text((MARGIN + 865, cy + 7), std_t, fill="#475569", font=f_tbl)
+                d2.text((MARGIN + 970, cy + 7), diff_t, fill=d_col, font=f_tbl_b)
+                cy += row_h
+            cy += 8
+    else:
+        d2.text((MARGIN, st_y), "Combined Competency & Rater Score Matrix", fill="#0f172a", font=f_h2)
+        cy = st_y + 40
+        rater_names = [r_name for r_name, _ in rater_avgs[:6]]
+        comp_col_w = 270
+        other_cols = len(rater_names) + 3  # raters + Avg + Std + Diff
+        num_col_w = max(72, (content_w - comp_col_w) // max(other_cols, 1))
+
+        d2.rectangle((MARGIN, cy, PAGE_W - MARGIN, cy + 40), fill="#0f172a")
+        d2.text((MARGIN + 10, cy + 10), "Competency", fill="#ffffff", font=f_tbl_b)
+        cx = MARGIN + comp_col_w
+        for rn in rater_names:
+            short_rn = textwrap.shorten(rn, width=10, placeholder=".")
+            d2.text((cx, cy + 10), short_rn, fill="#ffffff", font=f_tbl_b)
+            cx += num_col_w
+        for lbl in ("Avg", "Std", "Diff"):
+            d2.text((cx, cy + 10), lbl, fill="#ffffff", font=f_tbl_b)
+            cx += num_col_w
+        cy += 42
+
+        for idx, item in enumerate(comp_stats):
+            bg = "#ffffff" if idx % 2 == 0 else "#f8fafc"
+            d2.rectangle((MARGIN, cy, PAGE_W - MARGIN, cy + 44), fill=bg, outline="#e2e8f0")
+            d2.text((MARGIN + 10, cy + 12), textwrap.shorten(item["name"], width=30, placeholder=".."), fill="#0f172a", font=f_tbl_b)
+            cx = MARGIN + comp_col_w
+            r_scores = item.get("rater_scores") or {}
+            for rn in rater_names:
+                rv = r_scores.get(rn)
+                d2.text((cx + 8, cy + 12), f"{rv:.1f}" if rv is not None else "-", fill="#1e293b", font=f_tbl)
+                cx += num_col_w
+            t_v = item["total_avg"]
+            s_v = item["std_comp"]
+            diff_v = (t_v - s_v) if (t_v is not None and s_v is not None) else None
+            d_col = "#15803d" if (diff_v is not None and diff_v >= 0) else ("#b91c1c" if diff_v is not None else "#64748b")
+            d2.text((cx + 4, cy + 12), f"{t_v:.2f}" if t_v is not None else "-", fill="#0369a1", font=f_tbl_b)
+            cx += num_col_w
+            d2.text((cx + 4, cy + 12), f"{s_v:.1f}" if s_v is not None else "-", fill="#475569", font=f_tbl)
+            cx += num_col_w
+            d2.text((cx + 4, cy + 12), f"{diff_v:+.2f}" if diff_v is not None else "-", fill=d_col, font=f_tbl_b)
+            cy += 46
 
     # ==================== PAGE 3: AREAS FOR IMPROVEMENT (DEDICATED PAGE) ====================
     p3 = Image.new("RGB", (PAGE_W, PAGE_H), "#f8fafc")
@@ -947,61 +990,83 @@ def build_360_report_pages(
 
     iy += 14
 
-    # Section 2: Specific Statements Below Standard
-    below_stmts = []
-    for c in comp_stats:
-        for st in c["statements"]:
-            if st["avg"] is not None and st["std"] is not None and st["avg"] < st["std"]:
-                below_stmts.append(
-                    {
-                        "comp": c["name"],
-                        "text": st["text"],
-                        "avg": st["avg"],
-                        "std": st["std"],
-                        "gap": st["avg"] - st["std"],
-                        "lowest_rater": st.get("lowest_rater", ""),
-                    }
-                )
-    below_stmts.sort(key=lambda s: s["gap"])
+    # Section 2: Specific Statements Below Standard (or Lowest Raters when no statements)
+    if has_statements:
+        below_stmts = []
+        for c in comp_stats:
+            for st in c["statements"]:
+                if st["avg"] is not None and st["std"] is not None and st["avg"] < st["std"]:
+                    below_stmts.append(
+                        {
+                            "comp": c["name"],
+                            "text": st["text"],
+                            "avg": st["avg"],
+                            "std": st["std"],
+                            "gap": st["avg"] - st["std"],
+                            "lowest_rater": st.get("lowest_rater", ""),
+                        }
+                    )
+        below_stmts.sort(key=lambda s: s["gap"])
 
-    d3.text(
-        (MARGIN, iy),
-        f"2. Priority Statements Requiring Focus (Top {min(len(below_stmts), 8)} of {len(below_stmts)})",
-        fill="#0f172a",
-        font=f_h2,
-    )
-    iy += 36
-
-    if not below_stmts:
-        _draw_rounded_rect(
-            d3, (MARGIN, iy, PAGE_W - MARGIN, iy + 56), 8, fill="#dcfce7", outline="#86efac"
-        )
         d3.text(
-            (MARGIN + 18, iy + 16),
-            "No individual statements fell below the standard benchmark.",
-            fill="#15803d",
-            font=f_body_b,
+            (MARGIN, iy),
+            f"2. Priority Statements Requiring Focus (Top {min(len(below_stmts), 8)} of {len(below_stmts)})",
+            fill="#0f172a",
+            font=f_h2,
         )
-        iy += 76
+        iy += 36
+
+        if not below_stmts:
+            _draw_rounded_rect(
+                d3, (MARGIN, iy, PAGE_W - MARGIN, iy + 56), 8, fill="#dcfce7", outline="#86efac"
+            )
+            d3.text(
+                (MARGIN + 18, iy + 16),
+                "No individual statements fell below the standard benchmark.",
+                fill="#15803d",
+                font=f_body_b,
+            )
+            iy += 76
+        else:
+            for idx, st in enumerate(below_stmts[:8], start=1):
+                if iy > PAGE_H - 220:
+                    break
+                wrapped = _wrap_text(d3, st["text"], f_body, content_w - 44)[:2]
+                box_h = 46 + len(wrapped) * 22
+                _draw_rounded_rect(
+                    d3, (MARGIN, iy, PAGE_W - MARGIN, iy + box_h), 8, fill="#ffffff", outline="#cbd5e1"
+                )
+                hdr_line = (
+                    f"{idx}. [{st['comp']}]   Avg: {st['avg']:.2f} vs Std: {st['std']:.1f}   "
+                    f"(Gap: {st['gap']:.2f})"
+                )
+                if st["lowest_rater"]:
+                    hdr_line += f"   |   Lowest Rater: {st['lowest_rater']}"
+                d3.text((MARGIN + 16, iy + 8), hdr_line, fill="#b91c1c", font=f_tbl_b)
+                for l_i, line in enumerate(wrapped):
+                    d3.text((MARGIN + 16, iy + 34 + l_i * 22), line, fill="#1e293b", font=f_body)
+                iy += box_h + 10
     else:
-        for idx, st in enumerate(below_stmts[:8], start=1):
-            if iy > PAGE_H - 220:
+        d3.text(
+            (MARGIN, iy),
+            "2. Lowest Rater & Competency Breakdown",
+            fill="#0f172a",
+            font=f_h2,
+        )
+        iy += 36
+        for idx, c in enumerate(comp_stats, start=1):
+            if iy > PAGE_H - 200:
                 break
-            wrapped = _wrap_text(d3, st["text"], f_body, content_w - 44)[:2]
-            box_h = 46 + len(wrapped) * 22
+            box_h = 54
             _draw_rounded_rect(
                 d3, (MARGIN, iy, PAGE_W - MARGIN, iy + box_h), 8, fill="#ffffff", outline="#cbd5e1"
             )
-            hdr_line = (
-                f"{idx}. [{st['comp']}]   Avg: {st['avg']:.2f} vs Std: {st['std']:.1f}   "
-                f"(Gap: {st['gap']:.2f})"
-            )
-            if st["lowest_rater"]:
-                hdr_line += f"   |   Lowest Rater: {st['lowest_rater']}"
-            d3.text((MARGIN + 16, iy + 8), hdr_line, fill="#b91c1c", font=f_tbl_b)
-            for l_i, line in enumerate(wrapped):
-                d3.text((MARGIN + 16, iy + 34 + l_i * 22), line, fill="#1e293b", font=f_body)
-            iy += box_h + 10
+            avg_s = f"{c['total_avg']:.2f}" if c["total_avg"] is not None else "-"
+            std_s = f"{c['std_comp']:.1f}" if c["std_comp"] is not None else "-"
+            low_s = c.get("lowest_rater") or "-"
+            line = f"{idx}. {c['name']}   |   Avg: {avg_s} vs Std: {std_s}   |   Lowest Rater: {low_s}"
+            d3.text((MARGIN + 16, iy + 16), line, fill="#1e293b", font=f_body)
+            iy += box_h + 8
 
     # Section 3: Strengths Callout (Above Standard)
     above_comps = [
