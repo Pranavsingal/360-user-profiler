@@ -27,7 +27,15 @@ SAMPLE_FILE = (
     if os.path.exists(os.path.join(ROOT_DIR, "Raw Data sample.xlsx"))
     else os.path.join(ROOT_DIR, "sample_data.csv")
 )
+SAMPLE_SHEET2_FILE = os.path.join(ROOT_DIR, "sample_data_sheet2.csv")
 INDEX_HTML = os.path.join(ROOT_DIR, "public", "index.html")
+
+
+def _load_sample_with_meta() -> tuple[list[str], list[list[str]], list[str], list[list[str]]]:
+    headers, rows, s2_h, s2_r = load_tabular_file_with_meta(SAMPLE_FILE)
+    if not s2_h and os.path.exists(SAMPLE_SHEET2_FILE):
+        s2_h, s2_r, _, _ = load_tabular_file_with_meta(SAMPLE_SHEET2_FILE)
+    return headers, rows, s2_h, s2_r
 
 
 def _build_response_payload(
@@ -98,7 +106,7 @@ class handler(BaseHTTPRequestHandler):
                     if not os.path.exists(SAMPLE_FILE):
                         self._send_json(404, {"error": "Sample dataset not found on server."})
                         return
-                    headers, rows, s2_h, s2_r = load_tabular_file_with_meta(SAMPLE_FILE)
+                    headers, rows, s2_h, s2_r = _load_sample_with_meta()
                     sample_name = os.path.basename(SAMPLE_FILE)
                     self._send_json(
                         200, _build_response_payload(sample_name, headers, rows, s2_h, s2_r)
@@ -141,6 +149,12 @@ class handler(BaseHTTPRequestHandler):
                 headers, rows, s2_h, s2_r = parse_tabular_bytes_with_meta(
                     filename, base64.b64decode(content_b64)
                 )
+                s2_b64 = data.get("sheet2_content_base64") or ""
+                if not s2_h and s2_b64:
+                    s2_fn = (data.get("sheet2_filename") or "sheet2.csv").strip()
+                    s2_h, s2_r, _, _ = parse_tabular_bytes_with_meta(
+                        s2_fn, base64.b64decode(s2_b64)
+                    )
                 self._send_json(
                     200, _build_response_payload(filename, headers, rows, s2_h, s2_r)
                 )
@@ -156,7 +170,7 @@ class handler(BaseHTTPRequestHandler):
                     if not os.path.exists(SAMPLE_FILE):
                         self._send_json(404, {"error": "Sample dataset not found on server."})
                         return
-                    headers, rows, s2_h, s2_r = load_tabular_file_with_meta(SAMPLE_FILE)
+                    headers, rows, s2_h, s2_r = _load_sample_with_meta()
                 else:
                     filename = (data.get("filename") or "upload.xlsx").strip()
                     content_b64 = data.get("content_base64") or ""
@@ -166,6 +180,12 @@ class handler(BaseHTTPRequestHandler):
                     headers, rows, s2_h, s2_r = parse_tabular_bytes_with_meta(
                         filename, base64.b64decode(content_b64)
                     )
+                    s2_b64 = data.get("sheet2_content_base64") or ""
+                    if not s2_h and s2_b64:
+                        s2_fn = (data.get("sheet2_filename") or "sheet2.csv").strip()
+                        s2_h, s2_r, _, _ = parse_tabular_bytes_with_meta(
+                            s2_fn, base64.b64decode(s2_b64)
+                        )
 
                 grouped, _ = group_rows_by_code(rows)
                 user_rows = grouped.get(user_code)

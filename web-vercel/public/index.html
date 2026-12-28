@@ -426,6 +426,11 @@
         <span>or click to browse (.xlsx, .xlsm, .csv)</span>
       </div>
 
+      <label class="btn btn-outline" for="sheet2Input" style="justify-content:center;font-size:0.8rem;padding:7px 10px;">
+        Optional: Upload Sheet 2 (.csv)
+      </label>
+      <input id="sheet2Input" type="file" accept=".csv,.xlsx,.xlsm" hidden />
+
       <input id="searchInput" class="search-input" type="search" placeholder="Filter user code..." disabled />
 
       <div id="userCount" style="font-size:0.8rem;color:var(--muted);">No dataset loaded</div>
@@ -483,6 +488,7 @@
     };
 
     const fileInput = document.getElementById("fileInput");
+    const sheet2Input = document.getElementById("sheet2Input");
     const dropzone = document.getElementById("dropzone");
     const loadSampleBtn = document.getElementById("loadSampleBtn");
     const searchInput = document.getElementById("searchInput");
@@ -572,7 +578,11 @@
           binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
         }
         const content_base64 = btoa(binary);
-        const payload = { filename: file.name, content_base64 };
+        const payload = {
+          ...(state.sourcePayload && !state.sourcePayload.sample ? state.sourcePayload : {}),
+          filename: file.name,
+          content_base64,
+        };
 
         const res = await fetch("/api/analyze", {
           method: "POST",
@@ -582,6 +592,41 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to parse file.");
 
+        state.sourcePayload = payload;
+        setDataset(data);
+        showStatus("");
+      } catch (err) {
+        showStatus(err.message, "error");
+      }
+    }
+
+    async function handleSheet2File(file) {
+      if (!file) return;
+      if (!state.sourcePayload || state.sourcePayload.sample) {
+        showStatus("Upload your main Sheet 1 (.csv / .xlsx) file first, then attach Sheet 2.", "error");
+        return;
+      }
+      showStatus(`Attaching Sheet 2 (${file.name})...`, "info");
+      try {
+        const buffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+        }
+        const payload = {
+          ...state.sourcePayload,
+          sheet2_filename: file.name,
+          sheet2_content_base64: btoa(binary),
+        };
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to parse Sheet 2.");
         state.sourcePayload = payload;
         setDataset(data);
         showStatus("");
@@ -825,6 +870,7 @@
 
     loadSampleBtn.addEventListener("click", loadSample);
     fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
+    sheet2Input.addEventListener("change", (e) => handleSheet2File(e.target.files[0]));
     dropzone.addEventListener("click", () => fileInput.click());
     dropzone.addEventListener("dragover", (e) => {
       e.preventDefault();
