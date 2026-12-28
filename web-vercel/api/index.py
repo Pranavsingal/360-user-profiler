@@ -20,6 +20,7 @@ from profiler_core import (  # noqa: E402
     load_tabular_file_with_meta,
     parse_tabular_bytes_with_meta,
 )
+from report_docx import render_360_report_docx_bytes  # noqa: E402
 from report_pdf import render_360_report_pdf_bytes  # noqa: E402
 
 SAMPLE_FILE = (
@@ -203,6 +204,32 @@ class handler(BaseHTTPRequestHandler):
                 month_year = str(data.get("month_year") or "").strip()
 
                 comp_stats, rater_avgs = build_report_payload(headers, user_rows)
+                fmt = str(data.get("format") or "pdf").strip().lower()
+                safe_code = re.sub(r"[^A-Za-z0-9_-]+", "_", user_code) or "user"
+
+                if fmt == "docx":
+                    docx_bytes = render_360_report_docx_bytes(
+                        user_code,
+                        comp_stats,
+                        rater_avgs,
+                        user_name=user_name,
+                        month_year=month_year,
+                        sheet2_info=sheet2_pairs,
+                    )
+                    self.send_response(200)
+                    self.send_header(
+                        "Content-Type",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    )
+                    self.send_header(
+                        "Content-Disposition",
+                        f'attachment; filename="360_Report_{safe_code}.docx"',
+                    )
+                    self.send_header("Content-Length", str(len(docx_bytes)))
+                    self.end_headers()
+                    self.wfile.write(docx_bytes)
+                    return
+
                 pdf_bytes = render_360_report_pdf_bytes(
                     user_code,
                     comp_stats,
@@ -212,7 +239,6 @@ class handler(BaseHTTPRequestHandler):
                     sheet2_info=sheet2_pairs,
                 )
 
-                safe_code = re.sub(r"[^A-Za-z0-9_-]+", "_", user_code) or "user"
                 disposition = "inline" if data.get("preview") else "attachment"
 
                 self.send_response(200)

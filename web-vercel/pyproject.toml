@@ -2,7 +2,7 @@
 name = "360-user-profiler"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["pillow>=10.0.0"]
+dependencies = ["pillow>=10.0.0", "python-docx>=1.1.0"]
 
 [tool.vercel]
 entrypoint = "api.index:handler"

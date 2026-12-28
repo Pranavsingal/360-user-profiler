@@ -462,6 +462,7 @@
           </label>
           <button id="previewPdfBtn" class="btn btn-outline" type="button">Preview PDF</button>
           <button id="downloadPdfBtn" class="btn btn-accent" type="button">Download 360° PDF</button>
+          <button id="downloadDocxBtn" class="btn btn-outline" type="button">Download Word (.docx)</button>
         </div>
       </section>
 
@@ -504,6 +505,7 @@
     const contentArea = document.getElementById("contentArea");
     const previewPdfBtn = document.getElementById("previewPdfBtn");
     const downloadPdfBtn = document.getElementById("downloadPdfBtn");
+    const downloadDocxBtn = document.getElementById("downloadDocxBtn");
     const reportMonth = document.getElementById("reportMonth");
     const reportYear = document.getElementById("reportYear");
 
@@ -822,12 +824,12 @@
       }
     }
 
-    async function generatePdf(preview = false) {
+    async function generateReport(format = "pdf", preview = false) {
       if (!state.sourcePayload || !state.selectedCode) return;
-      const btn = preview ? previewPdfBtn : downloadPdfBtn;
+      const btn = format === "docx" ? downloadDocxBtn : (preview ? previewPdfBtn : downloadPdfBtn);
       const origText = btn.textContent;
       btn.disabled = true;
-      btn.textContent = "Generating PDF...";
+      btn.textContent = format === "docx" ? "Generating Word..." : "Generating PDF...";
       showStatus("");
 
       try {
@@ -838,23 +840,24 @@
             ...state.sourcePayload,
             user_code: state.selectedCode,
             month_year: `${reportMonth.value} ${reportYear.value}`.trim(),
+            format,
             preview,
           }),
         });
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || "Failed to generate PDF.");
+          throw new Error(err.error || `Failed to generate ${format.toUpperCase()}.`);
         }
 
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
-        if (preview) {
+        if (preview && format === "pdf") {
           window.open(url, "_blank", "noopener");
         } else {
           const a = document.createElement("a");
           a.href = url;
-          a.download = `360_Report_${state.selectedCode}.pdf`;
+          a.download = `360_Report_${state.selectedCode}.${format}`;
           document.body.appendChild(a);
           a.click();
           a.remove();
@@ -897,8 +900,9 @@
       });
     });
 
-    previewPdfBtn.addEventListener("click", () => generatePdf(true));
-    downloadPdfBtn.addEventListener("click", () => generatePdf(false));
+    previewPdfBtn.addEventListener("click", () => generateReport("pdf", true));
+    downloadPdfBtn.addEventListener("click", () => generateReport("pdf", false));
+    downloadDocxBtn.addEventListener("click", () => generateReport("docx", false));
   </script>
 </body>
 </html>

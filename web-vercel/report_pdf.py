@@ -766,40 +766,10 @@ def build_360_report_pages(
             cx9 += w_c
         ty9 += row_h9
 
-    # Analysis of the Above Results
+    # Analysis of the Above Results (heading only; lower half left blank for manual entry)
     ay9 = ty9 + 55
     f_an_hdr = _load_font(16, bold=True)
-    f_an_body = _load_font(15, bold=False)
     d9.text((MARGIN, ay9), "Analysis of the Above Results:", fill=BLACK, font=f_an_hdr)
-    ay9 += 36
-
-    analysis_bullets: list[str] = []
-    if strengths_list:
-        analysis_bullets.append("Key Strengths (>3.00): " + ", ".join(strengths_list) + ".")
-    if meets_list:
-        analysis_bullets.append("Meets Expectations (>2.00 - 3.00): " + ", ".join(meets_list) + ".")
-    if dev_list:
-        analysis_bullets.append("Priority Development / Concern Areas (<=2.00): " + ", ".join(dev_list) + ".")
-    if not analysis_bullets:
-        analysis_bullets.append("No competency scores available for analysis.")
-
-    # Add notable Self vs All Except Self perception gap if >= 0.75
-    gaps = []
-    for c in comp_stats:
-        sv = c.get("self_avg")
-        av = c.get("all_except_self_avg")
-        if sv is not None and av is not None and abs(sv - av) >= 0.75:
-            direction = "higher than" if sv > av else "lower than"
-            gaps.append(f"{c['name']} (Self {sv:.2f} vs. Others {av:.2f}, rated {direction} others)")
-    if gaps:
-        analysis_bullets.append("Notable Self vs. Others Gaps: " + "; ".join(gaps) + ".")
-
-    for bullet in analysis_bullets:
-        lines = _wrap_text(d9, "• " + bullet, f_an_body, content_w)
-        for line in lines:
-            d9.text((MARGIN + 8, ay9), line, fill=BLACK, font=f_an_body)
-            ay9 += 24
-        ay9 += 8
 
     # Pages 10-11: Individual Development Plan (2 boxes on Page 10, 1 box on Page 11 -> 3 total)
     def _draw_idp_box(draw: ImageDraw.ImageDraw, x: int, y: int, w: int) -> int:
