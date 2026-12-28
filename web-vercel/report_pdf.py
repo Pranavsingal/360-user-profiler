@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import base64
 from datetime import datetime
 import io
 import math
 import os
 from PIL import Image, ImageDraw, ImageFont
+
+from logo_assets import COMPANY_LOGO_B64, GROUP_LOGO_B64
 
 # A4 portrait
 PAGE_W = 1080
@@ -14,6 +17,29 @@ BORDER_COLOR = "#B80000"
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 LOGO_LEFT_PATH = os.path.join(ASSETS_DIR, "company_logo.png")
 LOGO_RIGHT_PATH = os.path.join(ASSETS_DIR, "group_logo.png")
+
+_LOGO_CACHE: dict[tuple[str, int], Image.Image] = {}
+
+
+def _get_logo(kind: str, target_w: int) -> Image.Image | None:
+    key = (kind, target_w)
+    if key in _LOGO_CACHE:
+        return _LOGO_CACHE[key]
+    b64 = COMPANY_LOGO_B64 if kind == "left" else GROUP_LOGO_B64
+    path = LOGO_LEFT_PATH if kind == "left" else LOGO_RIGHT_PATH
+    img: Image.Image | None = None
+    if b64:
+        img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
+    elif os.path.exists(path):
+        img = Image.open(path).convert("RGBA")
+    if img is None:
+        return None
+    w, h = img.size
+    if w != target_w:
+        target_h = max(1, int(h * (target_w / w)))
+        img = img.resize((target_w, target_h), Image.Resampling.LANCZOS)
+    _LOGO_CACHE[key] = img
+    return img
 
 
 def _new_report_page(
@@ -30,17 +56,11 @@ def _new_report_page(
         outline=BORDER_COLOR,
         width=5,
     )
-    if os.path.exists(LOGO_LEFT_PATH):
-        logo_l = Image.open(LOGO_LEFT_PATH).convert("RGBA")
-        w, h = logo_l.size
-        target_h = max(1, int(h * (left_logo_w / w)))
-        logo_l = logo_l.resize((left_logo_w, target_h), Image.Resampling.LANCZOS)
+    logo_l = _get_logo("left", left_logo_w)
+    if logo_l is not None:
         page.paste(logo_l, (logo_x, logo_y), logo_l)
-    if os.path.exists(LOGO_RIGHT_PATH):
-        logo_r = Image.open(LOGO_RIGHT_PATH).convert("RGBA")
-        w, h = logo_r.size
-        target_h = max(1, int(h * (right_logo_w / w)))
-        logo_r = logo_r.resize((right_logo_w, target_h), Image.Resampling.LANCZOS)
+    logo_r = _get_logo("right", right_logo_w)
+    if logo_r is not None:
         page.paste(logo_r, (PAGE_W - logo_x - right_logo_w, logo_y - 4), logo_r)
     return page, draw
 
