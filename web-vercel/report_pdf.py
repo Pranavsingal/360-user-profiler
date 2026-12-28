@@ -334,6 +334,111 @@ def _extract_response_rates(sheet2_info: list[tuple[str, str]] | None) -> list[l
     return rows
 
 
+def _draw_horizontal_grouped_bar_chart(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    comp_stats: list[dict],
+) -> None:
+    """Draw a horizontal grouped bar chart comparing All Except Self (red) vs Self (blue)."""
+    draw.rounded_rectangle((x, y, x + w, y + h), radius=14, fill="#FFFFFF", outline="#9CA3AF", width=2)
+    f_lbl = _load_font(14, bold=False)
+    f_val = _load_font(13, bold=False)
+    f_leg = _load_font(14, bold=False)
+
+    items = list(comp_stats)
+    if not items:
+        return
+
+    # Measure longest label to size the left label margin cleanly
+    max_lbl_w = max(_text_size(draw, c["name"], f_lbl)[0] for c in items)
+    left_pad = min(max(max_lbl_w + 26, 200), int(w * 0.44))
+    plot_x0 = x + left_pad
+    plot_x1 = x + w - 42
+    plot_y0 = y + 26
+    plot_y1 = y + h - 78
+    plot_w = max(1, plot_x1 - plot_x0)
+    plot_h = max(1, plot_y1 - plot_y0)
+
+    max_val = 6.0
+    # Axes
+    draw.line([(plot_x0, plot_y0), (plot_x0, plot_y1)], fill="#6B7280", width=1)
+    draw.line([(plot_x0, plot_y1), (plot_x1, plot_y1)], fill="#6B7280", width=1)
+
+    for tick in range(0, 7):
+        tx = int(plot_x0 + (tick / max_val) * plot_w)
+        draw.line([(tx, plot_y1), (tx, plot_y1 + 5)], fill="#6B7280", width=1)
+        t_str = f"{tick}.00"
+        tw, _ = _text_size(draw, t_str, f_lbl)
+        draw.text((tx - tw // 2, plot_y1 + 10), t_str, fill=BLACK, font=f_lbl)
+
+    n = len(items)
+    row_step = plot_h / n
+    bar_h = max(10, min(18, int(row_step * 0.28)))
+    red_fill = "#C0504D"
+    blue_fill = CHART_BLUE
+
+    # Draw from bottom to top (first competency at bottom, matching Excel horizontal bar chart)
+    for idx, c in enumerate(items):
+        cy_center = plot_y1 - (idx + 0.5) * row_step
+        # Y-axis tick at category boundary
+        tick_y = int(plot_y1 - (idx + 1) * row_step)
+        draw.line([(plot_x0 - 5, tick_y), (plot_x0, tick_y)], fill="#6B7280", width=1)
+
+        # Label (wrap if very long)
+        lbl = c["name"]
+        lw, lh = _text_size(draw, lbl, f_lbl)
+        if lw <= left_pad - 24:
+            draw.text((plot_x0 - lw - 12, int(cy_center - lh // 2)), lbl, fill=BLACK, font=f_lbl)
+        else:
+            lines = _wrap_text(draw, lbl, f_lbl, left_pad - 24)[:2]
+            ly = int(cy_center - (len(lines) * 18) // 2)
+            for line in lines:
+                llw, _ = _text_size(draw, line, f_lbl)
+                draw.text((plot_x0 - llw - 12, ly), line, fill=BLACK, font=f_lbl)
+                ly += 18
+
+        all_exc = float(c.get("all_except_self_avg") or 0.0)
+        self_val = float(c.get("self_avg") or 0.0)
+
+        # Top bar: All Except Self (red)
+        top_y0 = int(cy_center - bar_h)
+        top_y1 = int(cy_center)
+        w_red = max(0, int((min(all_exc, max_val) / max_val) * plot_w))
+        if w_red > 0:
+            draw.rectangle((plot_x0, top_y0, plot_x0 + w_red, top_y1), fill=red_fill)
+        v_red = f"{all_exc:.2f}"
+        _, vh = _text_size(draw, v_red, f_val)
+        draw.text((plot_x0 + w_red + 6, top_y0 + (bar_h - vh) // 2), v_red, fill=BLACK, font=f_val)
+
+        # Bottom bar: Self (blue)
+        bot_y0 = top_y1
+        bot_y1 = int(cy_center + bar_h)
+        w_blue = max(0, int((min(self_val, max_val) / max_val) * plot_w))
+        if w_blue > 0:
+            draw.rectangle((plot_x0, bot_y0, plot_x0 + w_blue, bot_y1), fill=blue_fill)
+        v_blue = f"{self_val:.2f}"
+        _, vh = _text_size(draw, v_blue, f_val)
+        draw.text((plot_x0 + w_blue + 6, bot_y0 + (bar_h - vh) // 2), v_blue, fill=BLACK, font=f_val)
+
+    # Bottom Legend: All Except Self (red) & Self (blue)
+    leg_y = y + h - 34
+    cx_leg = x + w // 2
+    t1 = "All Except Self"
+    t2 = "Self"
+    w1, _ = _text_size(draw, t1, f_leg)
+    w2, _ = _text_size(draw, t2, f_leg)
+    total_leg_w = 14 + 8 + w1 + 28 + 14 + 8 + w2
+    lx = cx_leg - total_leg_w // 2
+    draw.rectangle((lx, leg_y + 2, lx + 12, leg_y + 14), fill=red_fill)
+    draw.text((lx + 18, leg_y), t1, fill=BLACK, font=f_leg)
+    lx2 = lx + 18 + w1 + 24
+    draw.rectangle((lx2, leg_y + 2, lx2 + 12, leg_y + 14), fill=blue_fill)
+    draw.text((lx2 + 18, leg_y), t2, fill=BLACK, font=f_leg)
+
+
 def build_360_report_pages(
     user_code: str,
     comp_stats: list[dict],
@@ -419,6 +524,23 @@ def build_360_report_pages(
         header_rows=1,
     )
     _draw_spider_chart_5series(d4, MARGIN - 10, max(tbl_end4 + 55, 650), content_w + 20, 480, comp_stats, rater_cols)
+
+    # Page 5: 3. All Except Self Scorecard – Overall Competency Wise + Horizontal Grouped Bar Chart
+    d5 = ImageDraw.Draw(pages[4])
+    d5.text((MARGIN, 185), "3.   All Except Self Scorecard \u2013 Overall Competency Wise", fill=BLACK, font=f_sec)
+    p5_rows = [["Element", "Self", "All Except Self"]]
+    for c in comp_stats:
+        sv = c.get("self_avg")
+        av = c.get("all_except_self_avg")
+        p5_rows.append([
+            c["name"],
+            f"{sv:.2f}" if sv is not None else "-",
+            f"{av:.2f}" if av is not None else "-",
+        ])
+    tbl_end5 = _draw_simple_table(
+        d5, MARGIN, 245, [488, 200, 200], p5_rows, row_height=42, font_size=16, border_width=1, header_rows=1
+    )
+    _draw_horizontal_grouped_bar_chart(d5, MARGIN - 10, max(tbl_end5 + 95, 640), content_w + 20, 490, comp_stats)
 
     # Pages 10-11: Individual Development Plan (2 boxes on Page 10, 1 box on Page 11 -> 3 total)
     def _draw_idp_box(draw: ImageDraw.ImageDraw, x: int, y: int, w: int) -> int:
