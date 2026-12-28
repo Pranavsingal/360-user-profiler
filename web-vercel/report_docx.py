@@ -231,7 +231,7 @@ def render_360_report_docx_bytes(
     p_r.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     p_r.paragraph_format.space_after = Pt(0)
     if GROUP_LOGO_B64:
-        p_r.add_run().add_picture(io.BytesIO(base64.b64decode(GROUP_LOGO_B64)), width=Inches(0.95))
+        p_r.add_run().add_picture(io.BytesIO(base64.b64decode(GROUP_LOGO_B64)), width=Inches(1.15))
 
     # Page 1: Cover Page
     display_name = user_name.strip() or f"Code: {user_code}"

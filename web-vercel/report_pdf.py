@@ -46,7 +46,7 @@ def _new_report_page(
     logo_x: int = 64,
     logo_y: int = 60,
     left_logo_w: int = 180,
-    right_logo_w: int = 120,
+    right_logo_w: int = 145,
 ) -> tuple[Image.Image, ImageDraw.ImageDraw]:
     """Create a fresh A4 report page with the red border and top-left / top-right logos."""
     page = Image.new("RGB", (PAGE_W, PAGE_H), "#FFFFFF")
