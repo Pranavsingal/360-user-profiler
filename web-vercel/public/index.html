@@ -529,18 +529,24 @@
       return val === null || val === undefined ? "-" : Number(val).toFixed(2);
     }
 
-    function diffBadge(actual, standard) {
-      if (actual === null || actual === undefined || standard === null || standard === undefined) {
+    function ratingBadge(score) {
+      if (score === null || score === undefined || Number.isNaN(Number(score))) {
         return `<span class="diff-badge" style="color:#64748b;background:#f1f5f9;">-</span>`;
       }
-      const diff = actual - standard;
-      if (diff > 0.005) {
-        return `<span class="diff-badge" style="color:#15803d;background:#dcfce7;">+${diff.toFixed(2)} ▲ Above</span>`;
+      const v = Number(score);
+      if (v <= 1.0) {
+        return `<span class="diff-badge" style="color:#b91c1c;background:#fee2e2;">C</span>`;
       }
-      if (diff < -0.005) {
-        return `<span class="diff-badge" style="color:#b91c1c;background:#fee2e2;">${diff.toFixed(2)} ▼ Below</span>`;
+      if (v <= 2.0) {
+        return `<span class="diff-badge" style="color:#b45309;background:#fef3c7;">B</span>`;
       }
-      return `<span class="diff-badge" style="color:#1d4ed8;background:#dbeafe;">0.00 ● On Par</span>`;
+      if (v <= 3.0) {
+        return `<span class="diff-badge" style="color:#854d0e;background:#fef9c3;">A</span>`;
+      }
+      if (v <= 4.0) {
+        return `<span class="diff-badge" style="color:#15803d;background:#dcfce7;">A+</span>`;
+      }
+      return `<span class="diff-badge" style="color:#047857;background:#d1fae5;">E</span>`;
     }
 
     function escapeHtml(str) {
@@ -738,8 +744,7 @@
                       <th>Competency</th>
                       ${raterNames.map(rn => `<th class="num">${escapeHtml(rn)}</th>`).join("")}
                       <th class="num">Avg</th>
-                      <th class="num">Std</th>
-                      <th class="num">vs Std</th>
+                      <th class="num">Rating</th>
                       <th>Lowest Rater</th>
                     </tr>
                   </thead>
@@ -755,8 +760,7 @@
                           return `<td class="num">${v === null || v === undefined ? "-" : Number(v).toFixed(1)}</td>`;
                         }).join("")}
                         <td class="num"><strong>${fmtNum(comp.total_avg)}</strong></td>
-                        <td class="num">${fmtNum(comp.std_comp)}</td>
-                        <td class="num">${diffBadge(comp.total_avg, comp.std_comp)}</td>
+                        <td class="num">${ratingBadge(comp.total_avg)}</td>
                         <td>${escapeHtml(comp.lowest_rater || "-")}</td>
                       </tr>
                     `).join("")}
@@ -773,8 +777,7 @@
                 <div class="comp-metrics">
                   <span class="pill">Self: ${fmtNum(comp.self_avg)}</span>
                   <span class="pill">Avg: ${fmtNum(comp.total_avg)}</span>
-                  <span class="pill">Std: ${fmtNum(comp.std_comp)}</span>
-                  ${diffBadge(comp.total_avg, comp.std_comp)}
+                  ${ratingBadge(comp.total_avg)}
                 </div>
               </div>
               <div class="table-wrap">
@@ -784,8 +787,7 @@
                       <th style="width:46%;">Statement</th>
                       <th class="num">Self</th>
                       <th class="num">Avg</th>
-                      <th class="num">Std</th>
-                      <th class="num">vs Std</th>
+                      <th class="num">Rating</th>
                       <th>Lowest Rater</th>
                     </tr>
                   </thead>
@@ -795,8 +797,7 @@
                         <td>${escapeHtml(st.text)}</td>
                         <td class="num">${fmtNum(st.self)}</td>
                         <td class="num"><strong>${fmtNum(st.avg)}</strong></td>
-                        <td class="num">${fmtNum(st.std)}</td>
-                        <td class="num">${diffBadge(st.avg, st.std)}</td>
+                        <td class="num">${ratingBadge(st.avg)}</td>
                         <td>${escapeHtml(st.lowest_rater || "-")}</td>
                       </tr>
                     `).join("")}
