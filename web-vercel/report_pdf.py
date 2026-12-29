@@ -574,8 +574,9 @@ def build_360_report_pages(
     month_year: str = "",
     sheet2_info: list[tuple[str, str]] | None = None,
 ) -> list[Image.Image]:
-    """Build Page 1 (Cover) + 12 blank bordered pages with logos, ready for next pages."""
-    pages = [_new_report_page()[0] for _ in range(13)]
+    """Build the 8-page 360-degree feedback report."""
+    pages = [_new_report_page()[0] for _ in range(8)]
+    content_w = PAGE_W - 2 * MARGIN
 
     # Page 1: Cover Page
     d1 = ImageDraw.Draw(pages[0])
@@ -610,72 +611,59 @@ def build_360_report_pages(
     ]
     _draw_simple_table(d2, MARGIN, 705, [440, 440], scale_rows, row_height=44, font_size=17, border_width=1)
 
-    # Page 3: 1. Overall Element Wise Scorecard + Bar Graph
+    # Page 3: 1. GroupWise Overall Element Wise Scorecard + Spider Chart
     d3 = ImageDraw.Draw(pages[2])
-    content_w = PAGE_W - 2 * MARGIN
-    d3.text((MARGIN, 185), "1.   Overall Element Wise Scorecard", fill=BLACK, font=f_sec)
-    p3_rows = [["Element", "Average Score"]]
-    for c in comp_stats:
-        v = c.get("total_avg")
-        p3_rows.append([c["name"], f"{v:.2f}" if v is not None else "-"])
-    tbl_end3 = _draw_simple_table(
-        d3, MARGIN, 250, [520, 368], p3_rows, row_height=42, font_size=17, border_width=1, header_rows=1
-    )
-    _draw_vertical_bar_chart(d3, MARGIN, max(tbl_end3 + 70, 680), content_w, 480, comp_stats)
-
-    # Page 4: 2. Overall Competency Wise Scorecard + Spider Chart
-    d4 = ImageDraw.Draw(pages[3])
-    d4.text((MARGIN, 185), "2.   Overall Competency Wise Scorecard", fill=BLACK, font=f_sec)
+    d3.text((MARGIN, 185), "1.   GroupWise Overall Element Wise Scorecard", fill=BLACK, font=f_sec)
     rater_cols = [name for name, _ in rater_avgs][:5]
     if not rater_cols:
         rater_cols = ["Self", "Reporting Manager", "Manager of Manager", "Peers", "Direct Reportee"]
 
-    p4_rows = [[""] + rater_cols]
+    p3_rows = [[""] + rater_cols]
     for c in comp_stats:
         r_scores = c.get("rater_scores") or {}
-        p4_rows.append(
+        p3_rows.append(
             [c["name"]]
             + [f"{r_scores[rn]:.2f}" if r_scores.get(rn) is not None else "-" for rn in rater_cols]
         )
     c_w0 = 288
     r_w = (content_w - c_w0) // max(len(rater_cols), 1)
-    tbl_end4 = _draw_simple_table(
-        d4,
+    tbl_end3 = _draw_simple_table(
+        d3,
         MARGIN,
         245,
         [c_w0] + [r_w] * len(rater_cols),
-        p4_rows,
+        p3_rows,
         row_height=40,
         font_size=14,
         border_width=1,
         header_rows=1,
     )
-    _draw_spider_chart_5series(d4, MARGIN - 10, max(tbl_end4 + 55, 650), content_w + 20, 480, comp_stats, rater_cols)
+    _draw_spider_chart_5series(d3, MARGIN - 10, max(tbl_end3 + 55, 650), content_w + 20, 480, comp_stats, rater_cols)
 
-    # Page 5: 3. All Except Self Scorecard – Overall Competency Wise + Horizontal Grouped Bar Chart
-    d5 = ImageDraw.Draw(pages[4])
-    d5.text((MARGIN, 185), "3.   All Except Self Scorecard \u2013 Overall Competency Wise", fill=BLACK, font=f_sec)
-    p5_rows = [["Element", "Self", "All Except Self"]]
+    # Page 4: 2. All Except Self Scorecard – Overall Competency Wise + Horizontal Grouped Bar Chart
+    d4 = ImageDraw.Draw(pages[3])
+    d4.text((MARGIN, 185), "2.   All Except Self Scorecard \u2013 Overall Competency Wise", fill=BLACK, font=f_sec)
+    p4_rows = [["Element", "Self", "All Except Self"]]
     for c in comp_stats:
         sv = c.get("self_avg")
         av = c.get("all_except_self_avg")
-        p5_rows.append([
+        p4_rows.append([
             c["name"],
             f"{sv:.2f}" if sv is not None else "-",
             f"{av:.2f}" if av is not None else "-",
         ])
-    tbl_end5 = _draw_simple_table(
-        d5, MARGIN, 245, [488, 200, 200], p5_rows, row_height=42, font_size=16, border_width=1, header_rows=1
+    tbl_end4 = _draw_simple_table(
+        d4, MARGIN, 245, [488, 200, 200], p4_rows, row_height=42, font_size=16, border_width=1, header_rows=1
     )
-    _draw_horizontal_grouped_bar_chart(d5, MARGIN - 10, max(tbl_end5 + 95, 640), content_w + 20, 490, comp_stats)
+    _draw_horizontal_grouped_bar_chart(d4, MARGIN - 10, max(tbl_end4 + 95, 640), content_w + 20, 490, comp_stats)
 
-    # Pages 6-8: Detailed Review (2 competencies per page across pages[5], pages[6], pages[7])
+    # Pages 5-7: Detailed Review (2 competencies per page across pages[4], pages[5], pages[6])
     for pg_offset in range(3):
         c_start = pg_offset * 2
         chunk = comp_stats[c_start : c_start + 2]
         if not chunk:
             continue
-        dp = ImageDraw.Draw(pages[5 + pg_offset])
+        dp = ImageDraw.Draw(pages[4 + pg_offset])
         if pg_offset == 0:
             _draw_centered_text(dp, cx, 180, "Detailed Review", f_h1_red, fill=BORDER_COLOR, underline=True)
             cur_y = 240
@@ -685,9 +673,9 @@ def build_360_report_pages(
             end_y = _draw_single_comp_review_block(dp, MARGIN, cur_y, content_w, c_start + sub_idx + 1, comp)
             cur_y = end_y + 45
 
-    # Page 9: Top Strengths and Development Areas + Analysis of the Above Results
-    d9 = ImageDraw.Draw(pages[8])
-    d9.text((MARGIN, 185), "Top Strengths and Development Areas", fill=BLACK, font=f_sec)
+    # Page 8: Top Strengths and Development Areas + Analysis of the Above Results
+    d8 = ImageDraw.Draw(pages[7])
+    d8.text((MARGIN, 185), "Top Strengths and Development Areas", fill=BLACK, font=f_sec)
 
     p9_cols = [
         ("Areas of Concern\n(0.00 - 1.00)\nC - Poor", "#FF0000", "#FFFFFF"),
@@ -707,12 +695,12 @@ def build_360_report_pages(
     for ci, (hdr_txt, bg, fg) in enumerate(p9_cols):
         w_c = col_w9[ci]
         draw_rect = (cx9, ty9, cx9 + w_c, ty9 + hdr_h9)
-        d9.rectangle(draw_rect, fill=bg, outline="#111827", width=1)
+        d8.rectangle(draw_rect, fill=bg, outline="#111827", width=1)
         lines = hdr_txt.split("\n")
         ly = ty9 + 10
         for line in lines:
-            lw, _ = _text_size(d9, line, f_hdr9)
-            d9.text((cx9 + (w_c - lw) // 2, ly), line, fill=fg, font=f_hdr9)
+            lw, _ = _text_size(d8, line, f_hdr9)
+            d8.text((cx9 + (w_c - lw) // 2, ly), line, fill=fg, font=f_hdr9)
             ly += 20
         cx9 += w_c
     ty9 += hdr_h9
@@ -731,30 +719,21 @@ def build_360_report_pages(
         return 4
 
     row_h9 = 64
-    strengths_list: list[str] = []
-    meets_list: list[str] = []
-    dev_list: list[str] = []
     for c in comp_stats:
         score = c.get("total_avg")
         b_idx = _bucket_idx(score)
         cname = c["name"]
-        if b_idx >= 3:
-            strengths_list.append(f"{cname} ({score:.2f})" if score is not None else cname)
-        elif b_idx == 2:
-            meets_list.append(f"{cname} ({score:.2f})" if score is not None else cname)
-        else:
-            dev_list.append(f"{cname} ({score:.2f})" if score is not None else cname)
 
         cx9 = MARGIN
         for ci in range(5):
             w_c = col_w9[ci]
-            d9.rectangle((cx9, ty9, cx9 + w_c, ty9 + row_h9), fill="#FFFFFF", outline="#111827", width=1)
+            d8.rectangle((cx9, ty9, cx9 + w_c, ty9 + row_h9), fill="#FFFFFF", outline="#111827", width=1)
             if ci == b_idx:
-                lines = _wrap_text(d9, cname, f_cell9, w_c - 14)
+                lines = _wrap_text(d8, cname, f_cell9, w_c - 14)
                 ly = ty9 + (row_h9 - len(lines) * 20) // 2
                 for line in lines:
-                    lw, _ = _text_size(d9, line, f_cell9)
-                    d9.text((cx9 + (w_c - lw) // 2, ly), line, fill=BLACK, font=f_cell9)
+                    lw, _ = _text_size(d8, line, f_cell9)
+                    d8.text((cx9 + (w_c - lw) // 2, ly), line, fill=BLACK, font=f_cell9)
                     ly += 20
             cx9 += w_c
         ty9 += row_h9
@@ -762,86 +741,7 @@ def build_360_report_pages(
     # Analysis of the Above Results (heading only; lower half left blank for manual entry)
     ay9 = ty9 + 55
     f_an_hdr = _load_font(16, bold=True)
-    d9.text((MARGIN, ay9), "Analysis of the Above Results:", fill=BLACK, font=f_an_hdr)
-
-    # Pages 10-11: Individual Development Plan (2 boxes on Page 10, 1 box on Page 11 -> 3 total)
-    def _draw_idp_box(draw: ImageDraw.ImageDraw, x: int, y: int, w: int) -> int:
-        lbl_w = 185
-        rows_spec = [
-            ("Competence", 44),
-            ("Development\nNeed", 170),
-            ("How to\nachieve this", 170),
-            ("Target Date", 44),
-        ]
-        f_idp = _load_font(16, bold=True)
-        cy = y
-        for lbl, rh in rows_spec:
-            draw.rectangle((x, cy, x + lbl_w, cy + rh), fill="#FFFFFF", outline="#111827", width=1)
-            draw.rectangle((x + lbl_w, cy, x + w, cy + rh), fill="#FFFFFF", outline="#111827", width=1)
-            lines = lbl.split("\n")
-            ty = cy + (rh - len(lines) * 22) // 2
-            for line in lines:
-                lw, _ = _text_size(draw, line, f_idp)
-                draw.text((x + (lbl_w - lw) // 2, ty), line, fill=BLACK, font=f_idp)
-                ty += 22
-            cy += rh
-        return cy
-
-    d10 = ImageDraw.Draw(pages[9])
-    f_sub = _load_font(15, bold=False)
-    _draw_centered_text(d10, cx, 185, "Individual Development Plan", f_h1_red, fill=BORDER_COLOR, underline=True)
-    d10.text(
-        (MARGIN, 245),
-        "Detailed competency wise results (listed after this section) provides more details where necessary",
-        fill=BLACK,
-        font=f_sub,
-    )
-    box10_1_end = _draw_idp_box(d10, MARGIN, 290, content_w)
-    _draw_idp_box(d10, MARGIN, box10_1_end + 50, content_w)
-
-    d11 = ImageDraw.Draw(pages[10])
-    _draw_idp_box(d11, MARGIN, 190, content_w)
-
-    # Page 12: Notes
-    d12 = ImageDraw.Draw(pages[11])
-    f_notes = _load_font(22, bold=False)
-    d12.text((MARGIN, 185), "Notes:", fill=BORDER_COLOR, font=f_notes)
-    bx0, _, bx1, by1 = d12.textbbox((MARGIN, 185), "Notes:", font=f_notes)
-    d12.line([(bx0, by1 + 5), (bx1, by1 + 5)], fill=BORDER_COLOR, width=2)
-
-    # Page 13: Self-Learning Repository
-    d13 = ImageDraw.Draw(pages[12])
-    _draw_centered_text(d13, cx, 185, "Self-Learning Repository", f_h1_red, fill=BORDER_COLOR, underline=True)
-    f_sub = _load_font(16, bold=False)
-    sub_txt = "Basis your areas of development please refer to this competency wise self-learning/reading that can be of help."
-    sy = 255
-    for line in _wrap_text(d13, sub_txt, f_sub, content_w):
-        d13.text((MARGIN, sy), line, fill=BLACK, font=f_sub)
-        sy += 24
-    col_l = 320
-    col_r = content_w - col_l
-    tbl_hdr_end13 = _draw_simple_table(
-        d13,
-        MARGIN,
-        sy + 20,
-        [col_l, col_r],
-        [["Competency", "Learning Material"]],
-        row_height=44,
-        font_size=16,
-        border_width=1,
-        header_rows=1,
-    )
-    _draw_simple_table(
-        d13,
-        MARGIN,
-        tbl_hdr_end13,
-        [col_l, col_r],
-        [["", ""], ["", ""], ["", ""]],
-        row_height=185,
-        font_size=16,
-        border_width=1,
-        header_rows=0,
-    )
+    d8.text((MARGIN, ay9), "Analysis of the Above Results:", fill=BLACK, font=f_an_hdr)
 
     return pages
 

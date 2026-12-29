@@ -17,7 +17,6 @@ from report_pdf import (
     _draw_horizontal_grouped_bar_chart,
     _draw_single_comp_review_block,
     _draw_spider_chart_5series,
-    _draw_vertical_bar_chart,
     _extract_response_rates,
 )
 
@@ -261,7 +260,7 @@ def render_360_report_docx_bytes(
 
     _add_heading(doc, "Rating Scale Used", size_pt=13, bold=True, space_before=28, space_after=8)
     scale_rows = [
-        ("> 0 - 1", "(C) Poor Performance"),
+        ("> 0 - 1", "(C) Far below Expectations"),
         ("> 1 - 2", "(B) Below Expectations"),
         ("> 2 - 3", "(A) Meets Expectations"),
         ("> 3 - 4", "(A+) Significantly Meets Expectations"),
@@ -279,36 +278,9 @@ def render_360_report_docx_bytes(
         _write_cell(row.cells[0], rng, size_pt=11)
         _write_cell(row.cells[1], desc, size_pt=11)
 
-    # Page 3: 1. Overall Element Wise Scorecard
+    # Page 3: 1. GroupWise Overall Element Wise Scorecard
     doc.add_page_break()
-    _add_heading(doc, "1.   Overall Element Wise Scorecard", size_pt=13.5, bold=True, space_before=4, space_after=10)
-    t_p3 = doc.add_table(rows=1 + len(comp_stats), cols=2)
-    t_p3.alignment = WD_TABLE_ALIGNMENT.CENTER
-    t_p3.autofit = False
-    _set_table_borders(t_p3, sz=6)
-    _set_row_height(t_p3.rows[0], 0.34)
-    t_p3.rows[0].cells[0].width = Inches(3.8)
-    t_p3.rows[0].cells[1].width = Inches(2.8)
-    _write_cell(t_p3.rows[0].cells[0], "Element", bold=True, size_pt=11)
-    _write_cell(t_p3.rows[0].cells[1], "Average Score", bold=True, size_pt=11)
-    for idx, c in enumerate(comp_stats, start=1):
-        row = t_p3.rows[idx]
-        _set_row_height(row, 0.34)
-        row.cells[0].width = Inches(3.8)
-        row.cells[1].width = Inches(2.8)
-        v = c.get("total_avg")
-        _write_cell(row.cells[0], c["name"], size_pt=11)
-        _write_cell(row.cells[1], f"{v:.2f}" if v is not None else "-", size_pt=11)
-
-    p3_chart = _chart_png_stream(900, 480, lambda d: _draw_vertical_bar_chart(d, 6, 6, 888, 468, comp_stats))
-    p_img3 = doc.add_paragraph()
-    p_img3.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_img3.paragraph_format.space_before = Pt(22)
-    p_img3.add_run().add_picture(p3_chart, width=Inches(6.5))
-
-    # Page 4: 2. Overall Competency Wise Scorecard
-    doc.add_page_break()
-    _add_heading(doc, "2.   Overall Competency Wise Scorecard", size_pt=13.5, bold=True, space_before=4, space_after=10)
+    _add_heading(doc, "1.   GroupWise Overall Element Wise Scorecard", size_pt=13.5, bold=True, space_before=4, space_after=10)
     rater_cols = [name for name, _ in rater_avgs][:5] or [
         "Self", "Reporting Manager", "Manager of Manager", "Peers", "Direct Reportee"
     ]
@@ -341,9 +313,9 @@ def render_360_report_docx_bytes(
     p_img4.paragraph_format.space_before = Pt(18)
     p_img4.add_run().add_picture(p4_chart, width=Inches(6.6))
 
-    # Page 5: 3. All Except Self Scorecard – Overall Competency Wise
+    # Page 4: 2. All Except Self Scorecard – Overall Competency Wise
     doc.add_page_break()
-    _add_heading(doc, "3.   All Except Self Scorecard \u2013 Overall Competency Wise", size_pt=13.5, bold=True, space_before=4, space_after=10)
+    _add_heading(doc, "2.   All Except Self Scorecard \u2013 Overall Competency Wise", size_pt=13.5, bold=True, space_before=4, space_after=10)
     t_p5 = doc.add_table(rows=1 + len(comp_stats), cols=3)
     t_p5.alignment = WD_TABLE_ALIGNMENT.CENTER
     t_p5.autofit = False
@@ -417,61 +389,8 @@ def render_360_report_docx_bytes(
         for ci in range(5):
             row.cells[ci].width = Inches(1.32)
             _write_cell(row.cells[ci], c["name"] if ci == b_idx else "", size_pt=9.5)
-
+ 
     _add_heading(doc, "Analysis of the Above Results:", size_pt=12, bold=True, space_before=24, space_after=6)
-
-    # Page 10: Individual Development Plan (2 boxes)
-    doc.add_page_break()
-    _add_heading(doc, "Individual Development Plan", size_pt=18, bold=True, color=RED_RGB, center=True, underline=True, space_before=2, space_after=8)
-    _add_heading(
-        doc,
-        "Detailed competency wise results (listed after this section) provides more details where necessary",
-        size_pt=10.5,
-        bold=False,
-        space_before=2,
-        space_after=10,
-    )
-    _add_idp_table(doc, box_height_scale=0.98)
-    p_sp = doc.add_paragraph()
-    p_sp.paragraph_format.space_before = Pt(8)
-    p_sp.paragraph_format.space_after = Pt(8)
-    _add_idp_table(doc, box_height_scale=0.98)
-
-    # Page 11: Individual Development Plan (1 box)
-    doc.add_page_break()
-    _add_idp_table(doc, box_height_scale=1.0)
-
-    # Page 12: Notes:
-    doc.add_page_break()
-    _add_heading(doc, "Notes:", size_pt=15, bold=False, color=RED_RGB, underline=True, space_before=4, space_after=12)
-
-    # Page 13: Self-Learning Repository
-    doc.add_page_break()
-    _add_heading(doc, "Self-Learning Repository", size_pt=18, bold=True, color=RED_RGB, center=True, underline=True, space_before=2, space_after=8)
-    _add_heading(
-        doc,
-        "Basis your areas of development please refer to this competency wise self-learning/reading that can be of help.",
-        size_pt=10.5,
-        bold=False,
-        space_before=2,
-        space_after=12,
-    )
-    t_p13 = doc.add_table(rows=4, cols=2)
-    t_p13.alignment = WD_TABLE_ALIGNMENT.CENTER
-    t_p13.autofit = False
-    _set_table_borders(t_p13, sz=6)
-    _set_row_height(t_p13.rows[0], 0.36)
-    t_p13.rows[0].cells[0].width = Inches(2.2)
-    t_p13.rows[0].cells[1].width = Inches(4.4)
-    _write_cell(t_p13.rows[0].cells[0], "Competency", bold=True, size_pt=10.5)
-    _write_cell(t_p13.rows[0].cells[1], "Learning Material", bold=True, size_pt=10.5)
-    for r_idx in range(1, 4):
-        row = t_p13.rows[r_idx]
-        _set_row_height(row, 1.55, exact=True)
-        row.cells[0].width = Inches(2.2)
-        row.cells[1].width = Inches(4.4)
-        _write_cell(row.cells[0], "", size_pt=10.5)
-        _write_cell(row.cells[1], "", size_pt=10.5)
 
     out = io.BytesIO()
     doc.save(out)

@@ -1,12 +1,12 @@
 Code,Name,Competency Name,Self,Reporting Manager,Manager of Manager ,Peers,Direct Reportee
 a123,ABC,Result Orientation,5,2,5,2,3
-a123,ABC,Accountability & Team Orientation,2,3,2,5,4
+a123,ABC,Team Orientation,2,3,2,5,4
 a123,ABC,Problem Solving,2,2,3,3,2
 a123,ABC,Innovation & Creativity,2,5,1,2,3
 a123,ABC,Decision Making,4,5,2,1,1
 a123,ABC,Digital Fluency,3,1,3,1,2
 b234,DEF,Result Orientation,3,3,5,4,5
-b234,DEF,Accountability & Team Orientation,2,2,4,5,3
+b234,DEF,Team Orientation,2,2,4,5,3
 b234,DEF,Problem Solving,1,2,1,2,4
 b234,DEF,Innovation & Creativity,1,3,3,2,5
 b234,DEF,Decision Making,4,4,1,2,3

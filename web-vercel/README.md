@@ -1,6 +1,6 @@
 # 360° User Profiler — Web App (`web-vercel`)
 
-A **web application and Python serverless API** for analyzing 360-degree feedback spreadsheets (`.xlsx`, `.xlsm`, `.csv`) in the browser and generating **13-page PDF** and **editable Word (`.docx`)** reports, deployed on **Vercel**.
+A **web application and Python serverless API** for analyzing 360-degree feedback spreadsheets (`.xlsx`, `.xlsm`, `.csv`) in the browser and generating **8-page PDF** and **editable Word (`.docx`)** reports, deployed on **Vercel**.
 
 - **Live Web App:** https://360-user-profiler.vercel.app
 - **Parent Repository:** https://github.com/Pranavsingal/360-user-profiler
@@ -19,7 +19,7 @@ A **web application and Python serverless API** for analyzing 360-degree feedbac
 - **Python Serverless Backend (`api/index.py`):**
   - `GET /api/analyze?sample=1` — Loads and analyzes the built-in sample dataset.
   - `POST /api/analyze` — Parses base64-encoded `.xlsx`/`.xlsm`/`.csv` uploads via `profiler_core.py`.
-  - `POST /api/report` — Renders the 13-page A4 PDF (`report_pdf.py`) or editable Word `.docx` (`report_docx.py`) in memory.
+  - `POST /api/report` — Renders the 8-page A4 PDF (`report_pdf.py`) or editable Word `.docx` (`report_docx.py`) in memory.
 
 ---
 
@@ -33,8 +33,8 @@ web-vercel/
 ├── public/
 │   └── index.html             # Static web UI
 ├── profiler_core.py           # Shared XLSX/CSV parsing & scoring logic
-├── report_pdf.py              # 13-page A4 PDF renderer
-├── report_docx.py             # 13-page editable Word (.docx) renderer
+├── report_pdf.py              # 8-page A4 PDF renderer
+├── report_docx.py             # 8-page editable Word (.docx) renderer
 ├── logo_assets.py             # Embedded base64 company logos
 ├── sample_data.csv            # Built-in Sheet 1 sample dataset
 ├── sample_data_sheet2.csv     # Built-in Sheet 2 rater counts

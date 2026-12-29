@@ -1,8 +1,8 @@
 # 360° User Profiler
 
-A **360-degree feedback analyzer and 13-page PDF & Word (`.docx`) report generator** organized as two ready-to-run projects in one repository:
+A **360-degree feedback analyzer and 8-page PDF & Word (`.docx`) report generator** organized as two ready-to-run projects in one repository:
 
-1. **`web-vercel/`** — A **web application + Python serverless API** deployed globally on **Vercel** (generates full 13-page **PDF** and editable **Word `.docx`** reports).
+1. **`web-vercel/`** — A **web application + Python serverless API** deployed globally on **Vercel** (generates full 8-page **PDF** and editable **Word `.docx`** reports).
 2. **`local-desktop/`** — A standalone **Python Tkinter desktop application** for offline Windows/desktop use.
 
 - **Live Web App:** https://360-user-profiler.vercel.app
@@ -12,21 +12,17 @@ A **360-degree feedback analyzer and 13-page PDF & Word (`.docx`) report generat
 
 ## What the Software Does
 
-360° User Profiler ingests raw 360-degree feedback spreadsheets (`.xlsx`, `.xlsm`, or `.csv`) without requiring `openpyxl` or external Excel drivers, groups feedback rows by participant code, and turns them into interactive competency insights and executive-ready **13-page PDF** and **editable Word (`.docx`)** reports:
+360° User Profiler ingests raw 360-degree feedback spreadsheets (`.xlsx`, `.xlsm`, or `.csv`) without requiring `openpyxl` or external Excel drivers, groups feedback rows by participant code, and turns them into interactive competency insights and executive-ready **8-page PDF** and **editable Word (`.docx`)** reports:
 
 - **Zero-dependency Excel Parsing:** Reads `.xlsx` / `.xlsm` XML worksheets directly via Python's standard `zipfile` and `xml.etree.ElementTree` modules (including Sheet 1 competency scores and Sheet 2 rater counts), plus `.csv` support.
-- **Combined Competency Analysis:** Evaluates competencies (*Result Orientation*, *Accountability & Team Orientation*, *Problem Solving*, *Innovation & Creativity*, *Decision Making*, *Digital Fluency*) across *Self*, *Reporting Manager*, *Manager of Manager*, *Peers*, and *Direct Reportees*.
-- **13-Page A4 Report (`report_pdf.py` & `report_docx.py`):**
+- **Combined Competency Analysis:** Evaluates competencies (*Result Orientation*, *Team Orientation*, *Problem Solving*, *Innovation & Creativity*, *Decision Making*, *Digital Fluency*) across *Self*, *Reporting Manager*, *Manager of Manager*, *Peers*, and *Direct Reportees*.
+- **8-Page A4 Report (`report_pdf.py` & `report_docx.py`):**
   - **Page 1 — Cover Page:** Participant name and user-selected Month & Year, framed with company logos and outer border.
   - **Page 2 — Your 360 Degree Results:** Sheet 2 **Response Rate** table and **Rating Scale Used** reference table.
-  - **Page 3 — Overall Element Wise Scorecard:** Competency average score table + vertical bar chart.
-  - **Page 4 — Overall Competency Wise Scorecard:** Full 5-rater score table + 5-series Spider/Radar chart.
-  - **Page 5 — All Except Self Scorecard:** *Self* vs. *All Except Self* table + horizontal grouped bar chart.
-  - **Pages 6–8 — Detailed Review:** Per-competency 6-column table and horizontal bar chart (2 competencies per page).
-  - **Page 9 — Top Strengths and Development Areas:** Color-coded 5-tier matrix + *Analysis of the Above Results:* section for manual notes.
-  - **Pages 10–11 — Individual Development Plan:** 3 structured IDP templates (2 on Page 10, 1 on Page 11).
-  - **Page 12 — Notes:** Blank lined/bordered page for manual review notes.
-  - **Page 13 — Self-Learning Repository:** Editable 2-column *Competency* / *Learning Material* table.
+  - **Page 3 — 1. GroupWise Overall Element Wise Scorecard:** Full 5-rater score table + 5-series Spider/Radar chart.
+  - **Page 4 — 2. All Except Self Scorecard:** *Self* vs. *All Except Self* table + horizontal grouped bar chart.
+  - **Pages 5–7 — Detailed Review:** Per-competency 6-column table and horizontal bar chart (2 competencies per page).
+  - **Page 8 — Top Strengths and Development Areas:** Color-coded 5-tier matrix + *Analysis of the Above Results:* section for manual notes.
 
 ---
 

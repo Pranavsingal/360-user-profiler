@@ -13,7 +13,7 @@ NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 
 COMPETENCY_ORDER = [
     "Result Orientation",
-    "Accountability & Team Orientation",
+    "Team Orientation",
     "Problem Solving",
     "Innovation & Creativity",
     "Decision Making",
@@ -22,7 +22,7 @@ COMPETENCY_ORDER = [
 
 COMPETENCY_COLORS = {
     "result orientation": "#DCE4F7",
-    "accountability & team orientation": "#FDE5D6",
+    "team orientation": "#FDE5D6",
     "problem solving": "#E4F2DA",
     "innovation & creativity": "#DCE4F7",
     "decision making": "#F9B4A4",
@@ -41,7 +41,7 @@ RATER_ORDER = [
 #   "competency": All Except Self (overall competency benchmark)
 STANDARD_BENCHMARKS: dict[str, dict] = {
     "result orientation": {"statements": [3.2, 3.0, 3.0], "competency": 3.1},
-    "accountability & team orientation": {"statements": [3.6, 3.6, 3.0], "competency": 3.4},
+    "team orientation": {"statements": [3.6, 3.6, 3.0], "competency": 3.4},
     "problem solving": {"statements": [2.6, 2.6, 2.4], "competency": 2.5},
     "innovation & creativity": {"statements": [3.2, 1.8, 4.4], "competency": 3.1},
     "decision making": {"statements": [3.0, 3.4, 3.4], "competency": 3.3},
