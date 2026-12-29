@@ -262,9 +262,9 @@ def render_360_report_docx_bytes(
     scale_rows = [
         ("> 0 - 1", "(C) Not Effective in his role"),
         ("> 1 - 2", "(B) Less than Effective in his role"),
-        ("> 2 - 3", "(A) General Effective in his role"),
+        ("> 2 - 3", "(A) Generally Effective in his role"),
         ("> 3 - 4", "(A+) Highly Effective in his role"),
-        ("> 4 - 5", "(E) Really Effective in his role"),
+        ("> 4 - 5", "(E) Exceptionally Effective in his role"),
     ]
     t_scale = doc.add_table(rows=len(scale_rows), cols=2)
     t_scale.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -341,7 +341,7 @@ def render_360_report_docx_bytes(
     p_img5.paragraph_format.space_before = Pt(22)
     p_img5.add_run().add_picture(p5_chart, width=Inches(6.6))
 
-    # Pages 6-8: Detailed Review (2 competencies per page)
+    # Pages 5-7: Detailed Review (2 competencies per page)
     for pg_offset in range(3):
         c_start = pg_offset * 2
         chunk = comp_stats[c_start : c_start + 2]
@@ -370,9 +370,9 @@ def render_360_report_docx_bytes(
     p9_cols = [
         ("Areas of Concern\n(0.00 - 1.00)\nC - Not Effective in his role", "FF0000", WHITE_RGB),
         ("Immediate\nDevelopment Area\n(>1.00 - 2.00)\nB - Less than Effective in his role", "FFC000", BLACK_RGB),
-        ("Development Area\n(>2.00 - 3.00)\nA - General Effective in his role", "FFFF00", BLACK_RGB),
+        ("Development Area\n(>2.00 - 3.00)\nA - Generally Effective in his role", "FFFF00", BLACK_RGB),
         ("Areas of Strength\n(>3.00 - 4.00)\nA+ - Highly Effective in his role", "92D050", BLACK_RGB),
-        ("Areas of Sustainable\nStrength\n(>4.00 - 5.00)\nE - Really Effective in his role", "00B050", WHITE_RGB),
+        ("Areas of Sustainable\nStrength\n(>4.00 - 5.00)\nE - Exceptionally Effective in his role", "00B050", WHITE_RGB),
     ]
     t_p9 = doc.add_table(rows=1 + len(comp_stats), cols=5)
     t_p9.alignment = WD_TABLE_ALIGNMENT.CENTER

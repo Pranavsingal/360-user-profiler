@@ -605,9 +605,9 @@ def build_360_report_pages(
     scale_rows = [
         ["> 0 - 1", "(C) Not Effective in his role"],
         ["> 1 - 2", "(B) Less than Effective in his role"],
-        ["> 2 - 3", "(A) General Effective in his role"],
+        ["> 2 - 3", "(A) Generally Effective in his role"],
         ["> 3 - 4", "(A+) Highly Effective in his role"],
-        ["> 4 - 5", "(E) Really Effective in his role"],
+        ["> 4 - 5", "(E) Exceptionally Effective in his role"],
     ]
     _draw_simple_table(d2, MARGIN, 705, [440, 440], scale_rows, row_height=44, font_size=17, border_width=1)
 
@@ -680,9 +680,9 @@ def build_360_report_pages(
     p9_cols = [
         ("Areas of Concern\n(0.00 - 1.00)\nC - Not Effective in his role", "#FF0000", "#FFFFFF"),
         ("Immediate\nDevelopment Area\n(>1.00 - 2.00)\nB - Less than Effective in his role", "#FFC000", BLACK),
-        ("Development Area\n(>2.00 - 3.00)\nA - General Effective in his role", "#FFFF00", BLACK),
+        ("Development Area\n(>2.00 - 3.00)\nA - Generally Effective in his role", "#FFFF00", BLACK),
         ("Areas of Strength\n(>3.00 - 4.00)\nA+ - Highly Effective in his role", "#92D050", BLACK),
-        ("Areas of Sustainable Strength\n(>4.00 - 5.00)\nE - Really Effective in his role", "#00B050", "#FFFFFF"),
+        ("Areas of Sustainable Strength\n(>4.00 - 5.00)\nE - Exceptionally Effective in his role", "#00B050", "#FFFFFF"),
     ]
     cw9 = content_w // 5
     col_w9 = [cw9] * 4 + [content_w - 4 * cw9]
