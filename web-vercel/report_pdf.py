@@ -603,11 +603,11 @@ def build_360_report_pages(
 
     d2.text((MARGIN, 650), "Rating Scale Used", fill=BLACK, font=f_sec)
     scale_rows = [
-        ["> 0 - 1", "(C) Poor Performance"],
-        ["> 1 - 2", "(B) Below Expectations"],
-        ["> 2 - 3", "(A) Meets Expectations"],
-        ["> 3 - 4", "(A+) Significantly Meets Expectations"],
-        ["> 4 - 5", "(E) Exceeds Expectations"],
+        ["> 0 - 1", "(C) Not Effective in his role"],
+        ["> 1 - 2", "(B) Less than Effective in his role"],
+        ["> 2 - 3", "(A) General Effective in his role"],
+        ["> 3 - 4", "(A+) Highly Effective in his role"],
+        ["> 4 - 5", "(E) Really Effective in his role"],
     ]
     _draw_simple_table(d2, MARGIN, 705, [440, 440], scale_rows, row_height=44, font_size=17, border_width=1)
 
@@ -673,22 +673,22 @@ def build_360_report_pages(
             end_y = _draw_single_comp_review_block(dp, MARGIN, cur_y, content_w, c_start + sub_idx + 1, comp)
             cur_y = end_y + 45
 
-    # Page 8: Top Strengths and Development Areas + Analysis of the Above Results
+    # Page 8: Top Strengths and Development Areas
     d8 = ImageDraw.Draw(pages[7])
     d8.text((MARGIN, 185), "Top Strengths and Development Areas", fill=BLACK, font=f_sec)
 
     p9_cols = [
-        ("Areas of Concern\n(0.00 - 1.00)\nC - Poor", "#FF0000", "#FFFFFF"),
-        ("Immediate\nDevelopment Area\n(>1.00 - 2.00)\nB - Below", "#FFC000", BLACK),
-        ("Development Area\n(>2.00 - 3.00)\nA - Meets", "#FFFF00", BLACK),
-        ("Areas of Strength\n(>3.00 - 4.00)\nA+ - Significantly\nMeets", "#92D050", BLACK),
-        ("Areas of\nSustainable\nStrength\n(>4.00 - 5.00)\nE - Exceeds", "#00B050", "#FFFFFF"),
+        ("Areas of Concern\n(0.00 - 1.00)\nC - Not Effective in his role", "#FF0000", "#FFFFFF"),
+        ("Immediate\nDevelopment Area\n(>1.00 - 2.00)\nB - Less than Effective in his role", "#FFC000", BLACK),
+        ("Development Area\n(>2.00 - 3.00)\nA - General Effective in his role", "#FFFF00", BLACK),
+        ("Areas of Strength\n(>3.00 - 4.00)\nA+ - Highly Effective in his role", "#92D050", BLACK),
+        ("Areas of Sustainable Strength\n(>4.00 - 5.00)\nE - Really Effective in his role", "#00B050", "#FFFFFF"),
     ]
     cw9 = content_w // 5
     col_w9 = [cw9] * 4 + [content_w - 4 * cw9]
-    hdr_h9 = 115
+    hdr_h9 = 148
     ty9 = 240
-    f_hdr9 = _load_font(14, bold=True)
+    f_hdr9 = _load_font(12, bold=True)
     f_cell9 = _load_font(14, bold=False)
 
     cx9 = MARGIN
@@ -696,12 +696,14 @@ def build_360_report_pages(
         w_c = col_w9[ci]
         draw_rect = (cx9, ty9, cx9 + w_c, ty9 + hdr_h9)
         d8.rectangle(draw_rect, fill=bg, outline="#111827", width=1)
-        lines = hdr_txt.split("\n")
-        ly = ty9 + 10
-        for line in lines:
+        wrapped_lines: list[str] = []
+        for raw_line in hdr_txt.split("\n"):
+            wrapped_lines.extend(_wrap_text(d8, raw_line, f_hdr9, w_c - 12))
+        ly = ty9 + (hdr_h9 - len(wrapped_lines) * 18) // 2
+        for line in wrapped_lines:
             lw, _ = _text_size(d8, line, f_hdr9)
             d8.text((cx9 + (w_c - lw) // 2, ly), line, fill=fg, font=f_hdr9)
-            ly += 20
+            ly += 18
         cx9 += w_c
     ty9 += hdr_h9
 
@@ -737,11 +739,6 @@ def build_360_report_pages(
                     ly += 20
             cx9 += w_c
         ty9 += row_h9
-
-    # Analysis of the Above Results (heading only; lower half left blank for manual entry)
-    ay9 = ty9 + 55
-    f_an_hdr = _load_font(16, bold=True)
-    d8.text((MARGIN, ay9), "Analysis of the Above Results:", fill=BLACK, font=f_an_hdr)
 
     return pages
 

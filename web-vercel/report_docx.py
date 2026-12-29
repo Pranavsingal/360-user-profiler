@@ -260,11 +260,11 @@ def render_360_report_docx_bytes(
 
     _add_heading(doc, "Rating Scale Used", size_pt=13, bold=True, space_before=28, space_after=8)
     scale_rows = [
-        ("> 0 - 1", "(C) Far below Expectations"),
-        ("> 1 - 2", "(B) Below Expectations"),
-        ("> 2 - 3", "(A) Meets Expectations"),
-        ("> 3 - 4", "(A+) Significantly Meets Expectations"),
-        ("> 4 - 5", "(E) Exceeds Expectations"),
+        ("> 0 - 1", "(C) Not Effective in his role"),
+        ("> 1 - 2", "(B) Less than Effective in his role"),
+        ("> 2 - 3", "(A) General Effective in his role"),
+        ("> 3 - 4", "(A+) Highly Effective in his role"),
+        ("> 4 - 5", "(E) Really Effective in his role"),
     ]
     t_scale = doc.add_table(rows=len(scale_rows), cols=2)
     t_scale.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -364,24 +364,24 @@ def render_360_report_docx_bytes(
             p_blk.paragraph_format.space_after = Pt(2)
             p_blk.add_run().add_picture(block_img, width=Inches(6.6))
 
-    # Page 9: Top Strengths and Development Areas (table + Analysis heading only)
+    # Page 8: Top Strengths and Development Areas
     doc.add_page_break()
     _add_heading(doc, "Top Strengths and Development Areas", size_pt=13.5, bold=True, space_before=4, space_after=10)
     p9_cols = [
-        ("Areas of Concern\n(0.00 - 1.00)\nC - Poor", "FF0000", WHITE_RGB),
-        ("Immediate\nDevelopment Area\n(>1.00 - 2.00)\nB - Below", "FFC000", BLACK_RGB),
-        ("Development Area\n(>2.00 - 3.00)\nA - Meets", "FFFF00", BLACK_RGB),
-        ("Areas of Strength\n(>3.00 - 4.00)\nA+ - Significantly Meets", "92D050", BLACK_RGB),
-        ("Areas of Sustainable\nStrength\n(>4.00 - 5.00)\nE - Exceeds", "00B050", WHITE_RGB),
+        ("Areas of Concern\n(0.00 - 1.00)\nC - Not Effective in his role", "FF0000", WHITE_RGB),
+        ("Immediate\nDevelopment Area\n(>1.00 - 2.00)\nB - Less than Effective in his role", "FFC000", BLACK_RGB),
+        ("Development Area\n(>2.00 - 3.00)\nA - General Effective in his role", "FFFF00", BLACK_RGB),
+        ("Areas of Strength\n(>3.00 - 4.00)\nA+ - Highly Effective in his role", "92D050", BLACK_RGB),
+        ("Areas of Sustainable\nStrength\n(>4.00 - 5.00)\nE - Really Effective in his role", "00B050", WHITE_RGB),
     ]
     t_p9 = doc.add_table(rows=1 + len(comp_stats), cols=5)
     t_p9.alignment = WD_TABLE_ALIGNMENT.CENTER
     t_p9.autofit = False
     _set_table_borders(t_p9, sz=6)
-    _set_row_height(t_p9.rows[0], 0.95)
+    _set_row_height(t_p9.rows[0], 1.15)
     for ci, (hdr_txt, bg, fg) in enumerate(p9_cols):
         t_p9.rows[0].cells[ci].width = Inches(1.32)
-        _write_cell(t_p9.rows[0].cells[ci], hdr_txt, bold=True, size_pt=9.5, color=fg, fill_hex=bg)
+        _write_cell(t_p9.rows[0].cells[ci], hdr_txt, bold=True, size_pt=8.5, color=fg, fill_hex=bg)
     for r_idx, c in enumerate(comp_stats, start=1):
         row = t_p9.rows[r_idx]
         _set_row_height(row, 0.54)
@@ -389,8 +389,6 @@ def render_360_report_docx_bytes(
         for ci in range(5):
             row.cells[ci].width = Inches(1.32)
             _write_cell(row.cells[ci], c["name"] if ci == b_idx else "", size_pt=9.5)
- 
-    _add_heading(doc, "Analysis of the Above Results:", size_pt=12, bold=True, space_before=24, space_after=6)
 
     out = io.BytesIO()
     doc.save(out)
