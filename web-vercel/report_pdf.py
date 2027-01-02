@@ -68,15 +68,26 @@ FONT_BOLD_CANDIDATES = [
 ]
 
 
+_FONT_CACHE: dict[tuple[int, bool], ImageFont.FreeTypeFont | ImageFont.ImageFont] = {}
+
+
 def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    key = (size, bold)
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
     candidates = FONT_BOLD_CANDIDATES if bold else FONT_REG_CANDIDATES
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont | None = None
     for path in candidates:
         if os.path.exists(path):
-            return ImageFont.truetype(path, size)
-    try:
-        return ImageFont.load_default(size=size)
-    except TypeError:
-        return ImageFont.load_default()
+            font = ImageFont.truetype(path, size)
+            break
+    if font is None:
+        try:
+            font = ImageFont.load_default(size=size)
+        except TypeError:
+            font = ImageFont.load_default()
+    _FONT_CACHE[key] = font
+    return font
 
 
 MARGIN = 96
@@ -235,69 +246,6 @@ def _draw_spider_chart_5series(
         lx += 30 + _text_size(draw, lbl, f_leg)[0] + 20
 
 
-def _draw_vertical_bar_chart(
-    draw: ImageDraw.ImageDraw,
-    x: int,
-    y: int,
-    w: int,
-    h: int,
-    comp_stats: list[dict],
-) -> None:
-    """Vertical bar chart of Overall Element Wise Scorecard."""
-    draw.rounded_rectangle((x, y, x + w, y + h), radius=14, fill="#FFFFFF", outline="#9CA3AF", width=1)
-    f_ax = _load_font(15, bold=False)
-    f_lbl = _load_font(14, bold=False)
-    f_val = _load_font(15, bold=False)
-
-    px0 = x + 78
-    py0 = y + 40
-    px1 = x + w - 30
-    py1 = y + h - 86
-    pw = px1 - px0
-    ph = py1 - py0
-
-    max_y = 4.0
-    for c in comp_stats:
-        if c.get("total_avg") is not None and c["total_avg"] > 4.0:
-            max_y = 5.0
-            break
-
-    steps = int(max_y * 2)
-    for s in range(steps + 1):
-        val = s * 0.5
-        gy = int(py1 - (val / max_y) * ph)
-        draw.line([(px0 - 6, gy), (px0, gy)], fill="#6B7280", width=1)
-        lbl = f"{val:.2f}"
-        lw, lh = _text_size(draw, lbl, f_ax)
-        draw.text((px0 - 12 - lw, gy - lh // 2), lbl, fill=BLACK, font=f_ax)
-
-    draw.line([(px0, py0), (px0, py1)], fill="#6B7280", width=1)
-    draw.line([(px0, py1), (px1, py1)], fill="#6B7280", width=1)
-
-    n = len(comp_stats)
-    if n == 0:
-        return
-    slot_w = pw / n
-    bar_w = min(58, int(slot_w * 0.45))
-
-    for i, item in enumerate(comp_stats):
-        cx = int(px0 + slot_w * (i + 0.5))
-        v = item.get("total_avg")
-        if v is not None:
-            bh = int((min(max(v, 0.0), max_y) / max_y) * ph)
-            bx0 = cx - bar_w // 2
-            by0 = py1 - bh
-            draw.rectangle((bx0, by0, bx0 + bar_w, py1), fill=CHART_BLUE)
-            vt = f"{v:.2f}"
-            vw, vh = _text_size(draw, vt, f_val)
-            draw.text((cx - vw // 2, by0 - vh - 6), vt, fill=BLACK, font=f_val)
-
-        lines = _wrap_text(draw, item["name"], f_lbl, int(slot_w - 8))[:3]
-        for l_i, line in enumerate(lines):
-            lw, _ = _text_size(draw, line, f_lbl)
-            draw.text((cx - lw // 2, py1 + 10 + l_i * 18), line, fill=BLACK, font=f_lbl)
-
-
 def _extract_response_rates(sheet2_info: list[tuple[str, str]] | None) -> list[list[str]]:
     s2_map: dict[str, str] = {}
     if sheet2_info:
@@ -307,9 +255,9 @@ def _extract_response_rates(sheet2_info: list[tuple[str, str]] | None) -> list[l
     targets = [
         ("Self", ["self"]),
         ("Reporting Manager", ["reporting manager", "no of reporting manager", "no. of reporting manager"]),
-        ("Manager of Manager", ["manager of manager", "no of manager of manager", "no. of manager of manager"]),
+        ("L2 Manager", ["l2 manager", "manager of manager", "no of manager of manager", "no. of manager of manager"]),
         ("Peers", ["peers", "no of peers", "no. of peers", "peers avg", "peer"]),
-        ("Direct Reportees", ["direct reportees", "direct reportee", "no of direct reportees", "no. of direct reportee", "direct reportee avg"]),
+        ("Direct Reportees", ["direct reportees", "direct reportee", "reportees", "no of direct reportees", "no. of direct reportee", "direct reportee avg"]),
     ]
     rows: list[list[str]] = []
     for label, keys in targets:
@@ -467,7 +415,7 @@ def _draw_single_comp_review_block(
     hdrs = [
         ["Self"],
         ["Reporting", "Manager"],
-        ["Manager of", "Manager"],
+        ["L2", "Manager"],
         ["Peers"],
         ["Direct", "Reportees"],
         ["All Except", "Self"],
@@ -489,14 +437,18 @@ def _draw_single_comp_review_block(
     r_scores = comp.get("rater_scores") or {}
     v_self = r_scores.get("Self")
     v_rm = r_scores.get("Reporting Manager")
-    v_mom = r_scores.get("Manager of Manager")
+    v_l2 = r_scores.get("L2 Manager")
+    if v_l2 is None:
+        v_l2 = r_scores.get("Manager of Manager")
     v_peers = r_scores.get("Peers")
     v_dr = r_scores.get("Direct Reportees")
     if v_dr is None:
         v_dr = r_scores.get("Direct Reportee")
+    if v_dr is None:
+        v_dr = r_scores.get("Reportees")
     v_aes = comp.get("all_except_self_avg")
 
-    vals = [v_self, v_rm, v_mom, v_peers, v_dr, v_aes]
+    vals = [v_self, v_rm, v_l2, v_peers, v_dr, v_aes]
     r2_h = 34
     cx_col = x
     for ci, val in enumerate(vals):
@@ -518,7 +470,7 @@ def _draw_single_comp_review_block(
     series = [
         ("Self", float(v_self or 0.0)),
         ("Reporting Manager", float(v_rm or 0.0)),
-        ("Manager of Manager", float(v_mom or 0.0)),
+        ("L2 Manager", float(v_l2 or 0.0)),
         ("Peers", float(v_peers or 0.0)),
         ("Direct Reportees", float(v_dr or 0.0)),
         ("All Except Self", float(v_aes or 0.0)),

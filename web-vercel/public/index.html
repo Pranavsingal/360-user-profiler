@@ -426,14 +426,9 @@
         <span>or click to browse (.xlsx, .xlsm, .csv)</span>
       </div>
 
-      <label class="btn btn-outline" for="sheet2Input" style="justify-content:center;font-size:0.8rem;padding:7px 10px;">
-        Optional: Upload Sheet 2 (.csv)
-      </label>
-      <input id="sheet2Input" type="file" accept=".csv,.xlsx,.xlsm" hidden />
-
       <input id="searchInput" class="search-input" type="search" placeholder="Filter user code..." disabled />
 
-      <div id="userCount" style="font-size:0.8rem;color:var(--muted);">No dataset loaded</div>
+      <div id="userCount" style="font-size:0.8rem;color:var(--muted);">0 users</div>
       <div id="userList" class="user-list"></div>
     </aside>
 
@@ -468,7 +463,7 @@
 
       <section id="raterStrip" class="rater-strip" style="display:none;"></section>
       <section id="sheet2Strip" class="panel" style="display:none;padding:12px 16px;">
-        <div style="font-size:0.78rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px;">Rater Counts &amp; Sheet 2 Summary</div>
+        <div style="font-size:0.78rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px;">Response Rate Summary</div>
         <div id="sheet2Grid" class="rater-strip"></div>
       </section>
 
@@ -489,7 +484,6 @@
     };
 
     const fileInput = document.getElementById("fileInput");
-    const sheet2Input = document.getElementById("sheet2Input");
     const dropzone = document.getElementById("dropzone");
     const loadSampleBtn = document.getElementById("loadSampleBtn");
     const searchInput = document.getElementById("searchInput");
@@ -514,6 +508,91 @@
       reportMonth.selectedIndex = now.getMonth();
       reportYear.value = now.getFullYear();
     })();
+
+    const DEFAULT_COMPETENCIES = [
+      { name: "Result Orientation", color: "#DCE4F7" },
+      { name: "Team Orientation", color: "#FDE5D6" },
+      { name: "Problem Solving", color: "#E4F2DA" },
+      { name: "Innovation & Creativity", color: "#DCE4F7" },
+      { name: "Decision Making", color: "#F9B4A4" },
+      { name: "Digital Fluency", color: "#FAD4B0" },
+    ];
+    const DEFAULT_RATERS = ["Self", "Reporting Manager", "L2 Manager", "Peers", "Direct Reportees"];
+
+    function renderDefaultZeroState() {
+      userCount.textContent = "0 users";
+      toolbar.style.display = "flex";
+      selectedUserTitle.textContent = "No File Uploaded";
+      selectedUserSub.textContent = "0 competencies • 0 row(s)";
+      previewPdfBtn.disabled = true;
+      downloadPdfBtn.disabled = true;
+      downloadDocxBtn.disabled = true;
+
+      raterStrip.style.display = "grid";
+      raterStrip.innerHTML = DEFAULT_RATERS.map(name => `
+        <div class="rater-card">
+          <div class="label">${escapeHtml(name)}</div>
+          <div class="val">0.00</div>
+        </div>
+      `).join("");
+
+      sheet2Strip.style.display = "block";
+      sheet2Grid.innerHTML = DEFAULT_RATERS.map(name => `
+        <div class="rater-card" style="background:#f8fafc;">
+          <div class="label">${escapeHtml(name)}</div>
+          <div class="val" style="font-size:1rem;">0</div>
+        </div>
+      `).join("");
+
+      contentArea.className = "cards-grid";
+      contentArea.innerHTML = `
+        <article class="panel comp-card">
+          <div class="comp-header" style="background:#e2e8f0;">
+            <h3>Combined Competencies Overview</h3>
+            <div class="comp-metrics">
+              <span class="pill">Overall Self: 0.00</span>
+              <span class="pill">Overall Avg: 0.00</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Competency</th>
+                  ${DEFAULT_RATERS.map(rn => `<th class="num">${escapeHtml(rn)}</th>`).join("")}
+                  <th class="num">Avg</th>
+                  <th class="num">Rating</th>
+                  <th>Lowest Rater</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${DEFAULT_COMPETENCIES.map(comp => `
+                  <tr>
+                    <td>
+                      <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${escapeHtml(comp.color)};border:1px solid rgba(15,23,42,0.15);margin-right:6px;"></span>
+                      <strong>${escapeHtml(comp.name)}</strong>
+                    </td>
+                    ${DEFAULT_RATERS.map(() => `<td class="num">0.00</td>`).join("")}
+                    <td class="num"><strong>0.00</strong></td>
+                    <td class="num"><span class="diff-badge" style="color:#64748b;background:#f1f5f9;">0</span></td>
+                    <td>0</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+              <tfoot>
+                <tr style="background:#f8fafc;font-weight:700;border-top:2px solid var(--border);">
+                  <td>Average</td>
+                  ${DEFAULT_RATERS.map(() => `<td class="num">0.00</td>`).join("")}
+                  <td class="num">0.00</td>
+                  <td class="num"><span class="diff-badge" style="color:#64748b;background:#f1f5f9;">0</span></td>
+                  <td>0</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </article>
+      `;
+    }
 
     function showStatus(msg, type = "info") {
       if (!msg) {
@@ -608,46 +687,14 @@
       }
     }
 
-    async function handleSheet2File(file) {
-      if (!file) return;
-      if (!state.sourcePayload || state.sourcePayload.sample) {
-        showStatus("Upload your main Sheet 1 (.csv / .xlsx) file first, then attach Sheet 2.", "error");
-        return;
-      }
-      showStatus(`Attaching Sheet 2 (${file.name})...`, "info");
-      try {
-        const buffer = await file.arrayBuffer();
-        const bytes = new Uint8Array(buffer);
-        let binary = "";
-        const chunkSize = 0x8000;
-        for (let i = 0; i < bytes.length; i += chunkSize) {
-          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
-        }
-        const payload = {
-          ...state.sourcePayload,
-          sheet2_filename: file.name,
-          sheet2_content_base64: btoa(binary),
-        };
-        const res = await fetch("/api/analyze", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to parse Sheet 2.");
-        state.sourcePayload = payload;
-        setDataset(data);
-        showStatus("");
-      } catch (err) {
-        showStatus(err.message, "error");
-      }
-    }
-
     function setDataset(data) {
       state.dataset = data;
       state.filterText = "";
       searchInput.value = "";
       searchInput.disabled = false;
+      previewPdfBtn.disabled = false;
+      downloadPdfBtn.disabled = false;
+      downloadDocxBtn.disabled = false;
       state.selectedCode = data.users.length ? data.users[0].code : null;
       renderUserList();
       renderMain();
@@ -757,7 +804,7 @@
                         </td>
                         ${raterNames.map(rn => {
                           const v = comp.rater_scores ? comp.rater_scores[rn] : null;
-                          return `<td class="num">${v === null || v === undefined ? "-" : Number(v).toFixed(1)}</td>`;
+                          return `<td class="num">${fmtNum(v)}</td>`;
                         }).join("")}
                         <td class="num"><strong>${fmtNum(comp.total_avg)}</strong></td>
                         <td class="num">${ratingBadge(comp.total_avg)}</td>
@@ -765,6 +812,21 @@
                       </tr>
                     `).join("")}
                   </tbody>
+                  <tfoot>
+                    <tr style="background:#f8fafc;font-weight:700;border-top:2px solid var(--border);">
+                      <td>Average</td>
+                      ${raterNames.map(rn => {
+                        const colVals = user.comp_stats
+                          .map(c => c.rater_scores ? c.rater_scores[rn] : null)
+                          .filter(v => v !== null && v !== undefined);
+                        const colAvg = colVals.length ? colVals.reduce((a, b) => a + b, 0) / colVals.length : null;
+                        return `<td class="num">${fmtNum(colAvg)}</td>`;
+                      }).join("")}
+                      <td class="num">${fmtNum(overallAvg)}</td>
+                      <td class="num">${ratingBadge(overallAvg)}</td>
+                      <td>-</td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             </article>
@@ -874,7 +936,6 @@
 
     loadSampleBtn.addEventListener("click", loadSample);
     fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
-    sheet2Input.addEventListener("change", (e) => handleSheet2File(e.target.files[0]));
     dropzone.addEventListener("click", () => fileInput.click());
     dropzone.addEventListener("dragover", (e) => {
       e.preventDefault();
@@ -904,6 +965,8 @@
     previewPdfBtn.addEventListener("click", () => generateReport("pdf", true));
     downloadPdfBtn.addEventListener("click", () => generateReport("pdf", false));
     downloadDocxBtn.addEventListener("click", () => generateReport("docx", false));
+
+    renderDefaultZeroState();
   </script>
 </body>
 </html>

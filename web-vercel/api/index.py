@@ -15,8 +15,10 @@ if ROOT_DIR not in sys.path:
 from profiler_core import (  # noqa: E402
     _detect_layout,
     build_report_payload,
+    extract_consolidated_response_rates,
     group_rows_by_code,
     index_sheet2_by_code,
+    is_consolidated_format,
     load_tabular_file_with_meta,
     parse_tabular_bytes_with_meta,
 )
@@ -28,15 +30,11 @@ SAMPLE_FILE = (
     if os.path.exists(os.path.join(ROOT_DIR, "Raw Data sample.xlsx"))
     else os.path.join(ROOT_DIR, "sample_data.csv")
 )
-SAMPLE_SHEET2_FILE = os.path.join(ROOT_DIR, "sample_data_sheet2.csv")
 INDEX_HTML = os.path.join(ROOT_DIR, "public", "index.html")
 
 
 def _load_sample_with_meta() -> tuple[list[str], list[list[str]], list[str], list[list[str]]]:
-    headers, rows, s2_h, s2_r = load_tabular_file_with_meta(SAMPLE_FILE)
-    if not s2_h and os.path.exists(SAMPLE_SHEET2_FILE):
-        s2_h, s2_r, _, _ = load_tabular_file_with_meta(SAMPLE_SHEET2_FILE)
-    return headers, rows, s2_h, s2_r
+    return load_tabular_file_with_meta(SAMPLE_FILE)
 
 
 def _build_response_payload(
@@ -47,6 +45,7 @@ def _build_response_payload(
     s2_rows: list[list[str]] | None = None,
 ) -> dict:
     grouped, sorted_codes = group_rows_by_code(rows)
+    consolidated = is_consolidated_format(headers)
     s2_index = index_sheet2_by_code(s2_headers or [], s2_rows or [])
     _code_col, name_col, _comp_col, stmt_col = _detect_layout(headers)
 
@@ -58,7 +57,10 @@ def _build_response_payload(
             user_name = user_rows[0][name_col].strip()
 
         comp_stats, rater_avgs = build_report_payload(headers, user_rows)
-        sheet2_pairs = s2_index.get(code.strip().lower(), [])
+        if consolidated and user_rows:
+            sheet2_pairs = extract_consolidated_response_rates(headers, user_rows[0])
+        else:
+            sheet2_pairs = s2_index.get(code.strip().lower(), [])
         users.append(
             {
                 "code": code,
@@ -73,8 +75,8 @@ def _build_response_payload(
     return {
         "filename": filename,
         "headers": headers,
-        "has_statements": stmt_col is not None,
-        "has_sheet2": bool(s2_headers),
+        "has_statements": False if consolidated else (stmt_col is not None),
+        "has_sheet2": True if consolidated else bool(s2_headers),
         "total_rows": len(rows),
         "users": users,
     }
@@ -150,12 +152,6 @@ class handler(BaseHTTPRequestHandler):
                 headers, rows, s2_h, s2_r = parse_tabular_bytes_with_meta(
                     filename, base64.b64decode(content_b64)
                 )
-                s2_b64 = data.get("sheet2_content_base64") or ""
-                if not s2_h and s2_b64:
-                    s2_fn = (data.get("sheet2_filename") or "sheet2.csv").strip()
-                    s2_h, s2_r, _, _ = parse_tabular_bytes_with_meta(
-                        s2_fn, base64.b64decode(s2_b64)
-                    )
                 self._send_json(
                     200, _build_response_payload(filename, headers, rows, s2_h, s2_r)
                 )
@@ -181,12 +177,6 @@ class handler(BaseHTTPRequestHandler):
                     headers, rows, s2_h, s2_r = parse_tabular_bytes_with_meta(
                         filename, base64.b64decode(content_b64)
                     )
-                    s2_b64 = data.get("sheet2_content_base64") or ""
-                    if not s2_h and s2_b64:
-                        s2_fn = (data.get("sheet2_filename") or "sheet2.csv").strip()
-                        s2_h, s2_r, _, _ = parse_tabular_bytes_with_meta(
-                            s2_fn, base64.b64decode(s2_b64)
-                        )
 
                 grouped, _ = group_rows_by_code(rows)
                 user_rows = grouped.get(user_code)
@@ -199,8 +189,11 @@ class handler(BaseHTTPRequestHandler):
                 if name_col is not None and user_rows and len(user_rows[0]) > name_col:
                     user_name = user_rows[0][name_col].strip()
 
-                s2_index = index_sheet2_by_code(s2_h or [], s2_r or [])
-                sheet2_pairs = s2_index.get(user_code.strip().lower(), [])
+                if is_consolidated_format(headers) and user_rows:
+                    sheet2_pairs = extract_consolidated_response_rates(headers, user_rows[0])
+                else:
+                    s2_index = index_sheet2_by_code(s2_h or [], s2_r or [])
+                    sheet2_pairs = s2_index.get(user_code.strip().lower(), [])
                 month_year = str(data.get("month_year") or "").strip()
 
                 comp_stats, rater_avgs = build_report_payload(headers, user_rows)

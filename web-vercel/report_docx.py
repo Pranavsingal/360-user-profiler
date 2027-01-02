@@ -168,27 +168,6 @@ def _bucket_idx(score: float | None) -> int:
     return 4
 
 
-def _add_idp_table(doc: Document, box_height_scale: float = 1.0) -> None:
-    tbl = doc.add_table(rows=4, cols=2)
-    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-    tbl.autofit = False
-    _set_table_borders(tbl, sz=6)
-
-    specs = [
-        ("Competence", 0.34),
-        ("Development Need", 1.28 * box_height_scale),
-        ("How to achieve this", 1.28 * box_height_scale),
-        ("Target Date", 0.34),
-    ]
-    for r_idx, (label, rh) in enumerate(specs):
-        row = tbl.rows[r_idx]
-        _set_row_height(row, rh, exact=True)
-        row.cells[0].width = Inches(1.45)
-        row.cells[1].width = Inches(5.15)
-        _write_cell(row.cells[0], label, bold=True, size_pt=10.5)
-        _write_cell(row.cells[1], "", bold=False, size_pt=10.5, align=WD_ALIGN_PARAGRAPH.LEFT)
-
-
 def render_360_report_docx_bytes(
     user_code: str,
     comp_stats: list[dict],

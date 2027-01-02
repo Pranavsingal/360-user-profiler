@@ -37,29 +37,6 @@ RATER_ORDER = [
     "Direct Reportee",
 ]
 
-# Standard expected benchmarks:
-#   "competency": All Except Self (overall competency benchmark)
-STANDARD_BENCHMARKS: dict[str, dict] = {
-    "result orientation": {"statements": [3.2, 3.0, 3.0], "competency": 3.1},
-    "team orientation": {"statements": [3.6, 3.6, 3.0], "competency": 3.4},
-    "problem solving": {"statements": [2.6, 2.6, 2.4], "competency": 2.5},
-    "innovation & creativity": {"statements": [3.2, 1.8, 4.4], "competency": 3.1},
-    "decision making": {"statements": [3.0, 3.4, 3.4], "competency": 3.3},
-    "digital fluency": {"statements": [3.2, 2.6, 3.2], "competency": 3.0},
-}
-
-
-def format_diff(actual: float | None, standard: float | None) -> tuple[str, str, str]:
-    """Return (text, fg_color, bg_color) comparing actual vs standard."""
-    if actual is None or standard is None:
-        return ("-", "#64748b", "#f1f5f9")
-    diff = actual - standard
-    if diff > 0.005:
-        return (f"+{diff:.2f} ▲ (Above)", "#15803d", "#dcfce7")
-    if diff < -0.005:
-        return (f"{diff:.2f} ▼ (Below)", "#b91c1c", "#fee2e2")
-    return ("0.00 ● (On Par)", "#1d4ed8", "#dbeafe")
-
 
 def col_ref_to_index(cell_ref: str) -> int:
     """Convert an Excel cell reference like 'AB12' to a 0-based column index."""
@@ -341,10 +318,168 @@ def compute_competency_stats(
     return row_avgs, total_avg, self_avg
 
 
+def _to_float(raw: str | None) -> float | None:
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s or s.upper() in {"N/A", "NA", "-", "NULL", "NONE"}:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _norm_header_map(headers: list[str]) -> dict[str, int]:
+    return {" ".join(h.strip().lower().split()): i for i, h in enumerate(headers) if h.strip()}
+
+
+def is_consolidated_format(headers: list[str]) -> bool:
+    """Return True when headers follow the wide Consolidated Review Report format."""
+    hmap = _norm_header_map(headers)
+    return "competency 1 | name" in hmap and "employee number" in hmap
+
+
+def extract_consolidated_response_rates(
+    headers: list[str], row: list[str]
+) -> list[tuple[str, str]]:
+    """Extract Page 2 Response Rate pairs from a Consolidated Review Report row."""
+    hmap = _norm_header_map(headers)
+
+    def _cell(key: str) -> str:
+        idx = hmap.get(key)
+        return row[idx].strip() if idx is not None and idx < len(row) else ""
+
+    def _submitted_flag(status_key: str, rating_key: str) -> str:
+        st = _cell(status_key).lower()
+        if st == "submitted":
+            return "1"
+        if _to_float(_cell(rating_key)) is not None:
+            return "1"
+        return "0"
+
+    def _recv_count(recv_key: str, cnt_key: str) -> str:
+        recv = _cell(recv_key)
+        cnt = _cell(cnt_key)
+        if recv and cnt:
+            return f"{recv} / {cnt}"
+        return recv or cnt or "0"
+
+    return [
+        ("Self", _submitted_flag("self | status", "self | overall rating")),
+        ("Reporting Manager", _submitted_flag("reporting manager | status", "reporting manager | overall rating")),
+        ("L2 Manager", _recv_count("l2 manager | responses received", "l2 manager | reviewer count")),
+        ("Peers", _recv_count("peers | responses received", "peers | reviewer count")),
+        ("Direct Reportees", _recv_count("reportees | responses received", "reportees | reviewer count")),
+    ]
+
+
+def _clean_competency_name(raw: str) -> str:
+    name = re.sub(r"\s*-\s*Level\s*\d+\s*$", "", raw.strip(), flags=re.IGNORECASE).strip()
+    if name.lower() == "accountability & team orientation":
+        return "Team Orientation"
+    return name
+
+
+def _build_consolidated_report_payload(
+    headers: list[str], rows: list[list[str]]
+) -> tuple[list[dict], list[tuple[str, float | None]]]:
+    """Build (comp_stats, rater_avgs) from a Consolidated Review Report row."""
+    if not rows:
+        return [], []
+    row = rows[0]
+    hmap = _norm_header_map(headers)
+
+    def _cell(key: str) -> str:
+        idx = hmap.get(key)
+        return row[idx].strip() if idx is not None and idx < len(row) else ""
+
+    comp_nums: list[int] = []
+    for h_norm in hmap:
+        m = re.match(r"^competency\s+(\d+)\s+\|\s+name$", h_norm)
+        if m:
+            comp_nums.append(int(m.group(1)))
+    comp_nums.sort()
+
+    raw_comps: list[dict] = []
+    for n in comp_nums:
+        raw_name = _cell(f"competency {n} | name")
+        if not raw_name:
+            continue
+        comp_title = _clean_competency_name(raw_name)
+        comp_key = comp_title.lower()
+
+        self_val = _to_float(_cell(f"competency {n} | self | rating"))
+        rm_val = _to_float(_cell(f"competency {n} | reporting manager | rating"))
+        l2_val = _to_float(_cell(f"competency {n} | l2 manager | average rating"))
+        peers_val = _to_float(_cell(f"competency {n} | peers | average rating"))
+        rep_val = _to_float(_cell(f"competency {n} | reportees | average rating"))
+
+        rater_scores: dict[str, float | None] = {
+            "Self": self_val,
+            "Reporting Manager": rm_val,
+            "L2 Manager": l2_val,
+            "Peers": peers_val,
+            "Direct Reportees": rep_val,
+        }
+
+        valid_all = [v for v in rater_scores.values() if v is not None]
+        total_avg = (
+            sum(valid_all) / len(valid_all)
+            if valid_all
+            else _to_float(_cell(f"competency {n} | overall rating"))
+        )
+
+        non_self = [v for k, v in rater_scores.items() if k != "Self" and v is not None]
+        all_except_self_avg = sum(non_self) / len(non_self) if non_self else None
+
+        lowest_name = ""
+        lowest_score: float | None = None
+        for r_name, r_val in rater_scores.items():
+            if r_val is not None and (lowest_score is None or r_val < lowest_score):
+                lowest_score = r_val
+                lowest_name = f"{r_name} ({r_val:.2f})"
+
+        raw_comps.append(
+            {
+                "name": comp_title,
+                "color": COMPETENCY_COLORS.get(comp_key, "#E5E7EB"),
+                "total_avg": total_avg,
+                "self_avg": self_val,
+                "all_except_self_avg": all_except_self_avg,
+                "lowest_rater": lowest_name,
+                "rater_scores": rater_scores,
+                "statements": [],
+            }
+        )
+
+    order_map = {name.lower(): idx for idx, name in enumerate(COMPETENCY_ORDER)}
+    comp_stats = sorted(raw_comps, key=lambda c: order_map.get(c["name"].lower(), 999))
+
+    summary_map = [
+        ("Self", "competencies | self rating"),
+        ("Reporting Manager", "competencies | reporting manager rating"),
+        ("L2 Manager", "competencies | l2 manager rating"),
+        ("Peers", "competencies | peers rating"),
+        ("Direct Reportees", "competencies | reportees rating"),
+    ]
+    rater_avgs: list[tuple[str, float | None]] = []
+    for label, col_key in summary_map:
+        val = _to_float(_cell(col_key))
+        if val is None:
+            comp_vals = [c["rater_scores"][label] for c in comp_stats if c["rater_scores"].get(label) is not None]
+            val = sum(comp_vals) / len(comp_vals) if comp_vals else None
+        rater_avgs.append((label, val))
+
+    return comp_stats, rater_avgs
+
+
 def build_report_payload(
     headers: list[str], rows: list[list[str]]
 ) -> tuple[list[dict], list[tuple[str, float | None]]]:
     """Build (comp_stats, rater_avgs) for a single user's rows."""
+    if is_consolidated_format(headers):
+        return _build_consolidated_report_payload(headers, rows)
     rater_cols = get_rater_columns(headers)
     _code_col, _name_col, comp_col, stmt_col = _detect_layout(headers)
 
@@ -375,9 +510,6 @@ def build_report_payload(
     for comp_key in ordered_keys:
         comp_rows = by_comp[comp_key]
         comp_title = display_names.get(comp_key, comp_key.title())
-        std_info = STANDARD_BENCHMARKS.get(comp_key, {})
-        std_stmts: list[float] = std_info.get("statements", [])
-        std_comp: float | None = std_info.get("competency")
 
         row_avgs, total_avg, self_avg = compute_competency_stats(
             comp_rows, rater_cols
@@ -403,7 +535,7 @@ def build_report_payload(
                 non_self_vals.append(r_val)
             if r_val is not None and (lowest_score is None or r_val < lowest_score):
                 lowest_score = r_val
-                lowest_name = f"{r_name} ({r_val:.0f})" if r_val.is_integer() else f"{r_name} ({r_val:.2f})"
+                lowest_name = f"{r_name} ({r_val:.2f})"
 
         all_except_self_avg = (
             sum(non_self_vals) / len(non_self_vals) if non_self_vals else None
@@ -427,7 +559,7 @@ def build_report_payload(
                             val = float(cr[c_idx])
                             if st_lowest_score is None or val < st_lowest_score:
                                 st_lowest_score = val
-                                st_lowest_name = f"{r_name} ({val:.0f})"
+                                st_lowest_name = f"{r_name} ({val:.2f})"
                         except ValueError:
                             pass
 
@@ -436,7 +568,6 @@ def build_report_payload(
                         "text": cr[stmt_col] if len(cr) > stmt_col else "",
                         "self": s_val,
                         "avg": row_avgs[s_idx],
-                        "std": std_stmts[s_idx] if s_idx < len(std_stmts) else None,
                         "lowest_rater": st_lowest_name,
                     }
                 )
@@ -448,7 +579,6 @@ def build_report_payload(
                 "total_avg": total_avg,
                 "self_avg": self_avg,
                 "all_except_self_avg": all_except_self_avg,
-                "std_comp": std_comp,
                 "lowest_rater": lowest_name,
                 "rater_scores": rater_scores,
                 "statements": statements_data,
